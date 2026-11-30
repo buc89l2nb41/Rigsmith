@@ -1,0 +1,116 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Kid",
+  "template": "humanoid",
+  "style": "clay",
+  "helpers": true,
+  "body": {
+    "legLength": 0.42,
+    "torsoLength": 0.32,
+    "neckLength": 0.03,
+    "headHeight": 0.22,
+    "armLength": 0.3,
+    "shoulderWidth": 0.24,
+    "torsoDepth": 0.15,
+    "limbThickness": 0.1,
+    "fingerLength": 0.06,
+    "fingerThickness": 0.012,
+    "fingerSpread": 6
+  },
+  "palette": {
+    "skin": "#f2d0bc",
+    "shirt": "#e8a05c",
+    "pants": "#6c88b0",
+    "shoes": "#c45a4a"
+  },
+  "plants": [
+    {
+      "name": "Tail",
+      "parent": "Hips",
+      "offset": [
+        0,
+        0,
+        -0.07
+      ],
+      "direction": [
+        0,
+        0.4,
+        -1
+      ],
+      "normal": [
+        0,
+        0,
+        -1
+      ],
+      "length": 0.4,
+      "segments": 6,
+      "radiusRoot": 0.035,
+      "radiusTip": 0.015,
+      "droop": 0.08,
+      "color": "#b07a4a",
+      "motion": {
+        "kind": "sway",
+        "stiffness": 0.5,
+        "damping": 0.3,
+        "gravity": 0.5
+      }
+    },
+    {
+      "name": "LeftEar",
+      "parent": "Head",
+      "offset": [
+        0.07,
+        0.18,
+        0
+      ],
+      "direction": [
+        0.4,
+        1,
+        0
+      ],
+      "normal": [
+        0.4,
+        1,
+        0
+      ],
+      "length": 0.1,
+      "segments": 2,
+      "radiusRoot": 0.03,
+      "radiusTip": 0.008,
+      "droop": 0,
+      "color": "#b07a4a",
+      "motion": {
+        "kind": "none"
+      }
+    },
+    {
+      "name": "RightEar",
+      "parent": "Head",
+      "offset": [
+        -0.07,
+        0.18,
+        0
+      ],
+      "direction": [
+        -0.4,
+        1,
+        0
+      ],
+      "normal": [
+        -0.4,
+        1,
+        0
+      ],
+      "length": 0.1,
+      "segments": 2,
+      "radiusRoot": 0.03,
+      "radiusTip": 0.008,
+      "droop": 0,
+      "color": "#b07a4a",
+      "motion": {
+        "kind": "none"
+      }
+    }
+  ]
+}

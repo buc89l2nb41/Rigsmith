@@ -1,0 +1,170 @@
+// Rigsmith MakerHub 플러그인: stdio MCP 서버(약속 contract 1). 포트를 열지 않습니다.
+// 도구 4개(모두 무료): design_schema, check_design, render_design, export_glb
+// 규칙: 스키마에 .default()를 쓰지 않습니다(기본값은 코드에서 채움). 표준 출력에는 MCP 메시지만 씁니다(기록은 log()).
+// 무거운 계산은 워커 스레드(tasks.ts)에서 돌리고, 취소하면 스레드를 끊습니다.
+// 그림은 빌드된 화면(dist/)을 headless Chrome이 읽게 하되, 요청을 가로채 파일로 넘겨 포트를 열지 않습니다.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { HUB_MODE, OUTPUT_DIR, PluginError, log, runJob } from './hub.ts';
+import type { Extra, Job } from './hub.ts';
+import { defaultDesign, designSchemaText, parseDesign, serializeDesign } from '../src/core/design.ts';
+import { humanoidHeight } from '../src/core/humanoid.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const server = new McpServer({ name: 'rigsmith', version: '0.1.0' });
+
+const designField = z.union([z.string(), z.record(z.string(), z.unknown())]).describe('Rigsmith 설계 JSON(객체 또는 문자열). 형식은 design_schema 도구가 알려 줍니다. 빠진 값은 기본 사람(키 1.75m)으로 채웁니다.');
+
+/** 워커 스레드에서 작업을 돌립니다. 취소 신호가 오면 스레드를 끊고 cancelled로 끝냅니다. */
+function runTask<T>(job: Job, data: unknown): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (job.signal.aborted) return reject(new PluginError('cancelled', '취소했습니다.'));
+    const w = new Worker(new URL('./tasks.ts', import.meta.url), { workerData: data });
+    const onAbort = () => { void w.terminate(); reject(new PluginError('cancelled', '취소했습니다.')); };
+    job.signal.addEventListener('abort', onAbort, { once: true });
+    w.once('message', (m) => { job.signal.removeEventListener('abort', onAbort); void w.terminate(); resolve(m as T); });
+    w.once('error', (e: Error) => { job.signal.removeEventListener('abort', onAbort); reject(new PluginError('internal', e.message, true)); });
+  });
+}
+
+/** 설계 형식만 먼저 봅니다(틀리면 계산 전에 bad_input). */
+function parseOrThrow(design: unknown) {
+  const p = parseDesign(design);
+  if (!p.design) throw new PluginError('bad_input', '설계 형식이 맞지 않습니다: ' + p.errors.join(' '));
+  return p.design;
+}
+
+// ---------- design_schema ----------
+const schemaShape = {};
+server.registerTool('design_schema', {
+  title: '설계 형식 보기',
+  description: 'Rigsmith 설계 JSON의 형식, 매개변수 범위, 본 이름을 schema.md로, 기본 예시를 example.json으로 씁니다. 설계를 쓰기 전에 먼저 봅니다. 돈이 들지 않습니다.',
+  inputSchema: schemaShape,
+}, (args, extra) => runJob({ tool: 'design_schema', args, extra: extra as unknown as Extra, paid: false, schema: z.object(schemaShape) }, async (job) => {
+  await job.progress(0, 1, '형식 설명을 쓰는 중입니다');
+  writeFileSync(path.join(job.dir, 'schema.md'), designSchemaText() + '\n');
+  job.files.push('schema.md');
+  writeFileSync(path.join(job.dir, 'example.json'), serializeDesign(defaultDesign('Example')));
+  job.files.push('example.json');
+  await job.progress(1, 1, '끝났습니다');
+  return { files: ['schema.md', 'example.json'] };
+}));
+
+// ---------- check_design ----------
+const checkShape = {
+  design: designField,
+  level: z.enum(['fast', 'full']).optional().describe('fast(1~3초, 기본): 형식·사람형 규칙·뼈 끊김·손가락 분리·웨이트. full(약 80초): GLB를 실제로 내보내 덩어리·손가락 틈·웨이트·결정성까지'),
+};
+server.registerTool('check_design', {
+  title: '설계 검사',
+  description: '설계 JSON을 검사기로 판정하고 report.md(사람용)와 report.json(항목별 결과)을 씁니다. 반려되면 고칠 수 있는 이유를 적습니다. 반려도 작업 자체는 성공(status done)이며, 판정은 report.json의 ok로 봅니다. 돈이 들지 않습니다.',
+  inputSchema: checkShape,
+}, (args, extra) => runJob({ tool: 'check_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(checkShape) }, async (job) => {
+  const level = args.level ?? 'fast';
+  await job.progress(0, 1, level === 'full' ? '전체 검사 중입니다(약 80초)' : '빠른 검사 중입니다');
+  const r = await runTask<{ ok: boolean; report?: Record<string, unknown>; markdown?: string; code?: string; message?: string }>(job, { kind: 'check', design: args.design, level });
+  if (!r.ok) throw new PluginError(r.code ?? 'internal', r.message ?? '검사 실패');
+  writeFileSync(path.join(job.dir, 'report.md'), r.markdown + '\n');
+  job.files.push('report.md');
+  writeFileSync(path.join(job.dir, 'report.json'), JSON.stringify(r.report, null, 2) + '\n');
+  job.files.push('report.json');
+  await job.progress(1, 1, (r.report as { ok: boolean }).ok ? '통과입니다' : '반려입니다');
+  return { files: ['report.md', 'report.json'] };
+}));
+
+// ---------- render_design ----------
+const VIEWS: Record<string, { yaw: number; pitch: number }> = {
+  front: { yaw: 0, pitch: 0.08 }, 'three-quarter': { yaw: 0.6, pitch: 0.12 }, side: { yaw: Math.PI / 2, pitch: 0.08 }, back: { yaw: Math.PI, pitch: 0.1 },
+};
+const renderShape = {
+  design: designField,
+  view: z.enum(['front', 'three-quarter', 'side', 'back']).optional().describe('보는 방향(기본 three-quarter)'),
+  mode: z.enum(['surface', 'weight']).optional().describe('surface(기본): 클레이 표면, weight: bone의 웨이트를 색으로'),
+  bone: z.string().optional().describe('mode가 weight일 때 볼 본 이름(예: LeftUpperArm)'),
+};
+const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
+const DIST = path.join(ROOT, 'dist');
+const ORIGIN = 'http://rigsmith.invalid';
+let pagePromise: Promise<import('playwright-core').Page> | null = null;
+let browserRef: import('playwright-core').Browser | null = null;
+
+/** 빌드된 화면을 포트 없이 띄웁니다: 브라우저의 모든 요청을 가로채 dist/ 파일로 답합니다. */
+function getPage() {
+  if (!pagePromise) {
+    pagePromise = (async () => {
+      if (!existsSync(path.join(DIST, 'index.html'))) throw new PluginError('internal', '빌드된 화면(dist/)이 없습니다. 설치 명령(npm install && npm run build)을 다시 실행해 주세요.');
+      const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+      if (!existsSync(chrome)) throw new PluginError('internal', `Chrome을 찾지 못했습니다(${chrome}). CHROME_PATH 환경 변수로 chrome.exe 경로를 알려 주세요.`);
+      const { chromium } = await import('playwright-core');
+      browserRef = await chromium.launch({ executablePath: chrome, headless: true });
+      const page = await browserRef.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: 1 });
+      await page.route('**/*', async (route) => {
+        const u = new URL(route.request().url());
+        if (u.origin !== ORIGIN) return route.abort();
+        const rel = decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname);
+        const file = path.join(DIST, rel);
+        if (!file.startsWith(DIST) || !existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
+        await route.fulfill({ status: 200, contentType: MIME[path.extname(file)] ?? 'application/octet-stream', body: readFileSync(file) });
+      });
+      await page.goto(`${ORIGIN}/?render`);
+      await page.waitForFunction(() => 'rigsmithBench' in window, null, { timeout: 30000 });
+      return page;
+    })();
+    pagePromise.catch(() => { pagePromise = null; });
+  }
+  return pagePromise;
+}
+
+server.registerTool('render_design', {
+  title: '설계 그림',
+  description: '설계를 클레이 화면으로 그려 render.png(900×900)를 씁니다. 첫 그림은 headless Chrome을 띄우느라 15초 안팎 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
+  inputSchema: renderShape,
+}, (args, extra) => runJob({ tool: 'render_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(renderShape) }, async (job) => {
+  const d = parseOrThrow(args.design);
+  await job.progress(0, 2, '그림 준비 중입니다');
+  const page = await getPage();
+  if (job.signal.aborted) throw new PluginError('cancelled', '취소했습니다.');
+  await job.progress(1, 2, '그리는 중입니다');
+  const v = VIEWS[args.view ?? 'three-quarter'];
+  const h = humanoidHeight(d.body);
+  const { hexToRgb } = await import('../src/core/design.ts');
+  await page.evaluate((s) => (window as unknown as { rigsmithBench: { shot: (x: unknown) => Promise<void> } }).rigsmithBench.shot(s), {
+    params: d.body, planted: d.plants, helpers: d.helpers, mode: args.mode ?? 'surface', bone: args.bone, skeleton: false,
+    colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) },
+    yaw: v.yaw, pitch: v.pitch, distance: Math.max(2.4, h * 1.9), target: [0, h * 0.52, 0],
+  });
+  const png = await page.locator('#view').screenshot();
+  writeFileSync(path.join(job.dir, 'render.png'), png);
+  job.files.push('render.png');
+  await job.progress(2, 2, '끝났습니다');
+  return { files: ['render.png'] };
+}));
+
+// ---------- export_glb ----------
+const exportShape = { design: designField };
+server.registerTool('export_glb', {
+  title: 'GLB 내보내기',
+  description: '설계를 빠른 검사한 뒤, 통과하면 GLB 두 판을 씁니다. <이름>.glb(관절 보조 본 있음: 툴이 구운 Walk·Breathe 클립용)와 <이름>_noHelpers.glb(엔진에서 다른 사람형 클립을 옮겨 붙일 때)이고, design.json·report.md도 함께 씁니다. 반려되면 bad_input으로 끝납니다. 20~40초 걸리고 돈이 들지 않습니다.',
+  inputSchema: exportShape,
+}, (args, extra) => runJob({ tool: 'export_glb', args, extra: extra as unknown as Extra, paid: false, schema: z.object(exportShape) }, async (job) => {
+  parseOrThrow(args.design);
+  await job.progress(0, 1, '메시를 뽑고 GLB를 만드는 중입니다(20~40초)');
+  const r = await runTask<{ ok: boolean; code?: string; message?: string; markdown?: string; designJson?: string; files?: { name: string; bytes: Uint8Array }[] }>(job, { kind: 'export', design: args.design });
+  if (r.markdown) { writeFileSync(path.join(job.dir, 'report.md'), r.markdown + '\n'); job.files.push('report.md'); }
+  if (!r.ok) throw new PluginError(r.code ?? 'internal', r.message ?? '내보내기 실패');
+  for (const f of r.files!) { writeFileSync(path.join(job.dir, f.name), f.bytes); job.files.push(f.name); }
+  writeFileSync(path.join(job.dir, 'design.json'), r.designJson!);
+  job.files.push('design.json');
+  await job.progress(1, 1, '끝났습니다');
+  return { files: [...job.files] };
+}));
+
+const transport = new StdioServerTransport();
+await server.connect(transport);
+// 허브가 표준 입력을 닫으면 브라우저를 닫고 끝납니다.
+process.stdin.on('close', () => { void (browserRef?.close() ?? Promise.resolve()).finally(() => process.exit(0)); setTimeout(() => process.exit(0), 2000); });
+log(`rigsmith plugin ready (hub mode: ${HUB_MODE}, outputs: ${OUTPUT_DIR})`);

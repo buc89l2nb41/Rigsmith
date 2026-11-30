@@ -1,0 +1,788 @@
+import { makeBenchScene } from '../core/benchScene.ts';
+import { type BodyColors, DEFAULT_COLORS, DEFAULT_HUMANOID, HEIGHT_PARTS, HUMANOID_PARAM_RANGES, type HumanoidBuild, type HumanoidParams, buildHumanoid, checkTemplateIntact, humanoidHeight, withHeight } from '../core/humanoid.ts';
+import { type Vec3, mat3MulVec, quatToMat3, v3 } from '../core/math.ts';
+import { prepareParts, sceneDistance } from '../core/parts.ts';
+import { type MotionRule, PLANT_LIMITS, type PlantSpec, plantBoneNames, plantFromSurface, retargetTip } from '../core/planted.ts';
+import { type MotionMode, MotionRig } from '../core/motion.ts';
+import { type PosedSkeleton, applyXf, invertXf, poseParts, posedSkeleton, solvePose } from '../core/pose.ts';
+import { type Part } from '../core/parts.ts';
+import { boneIndex } from '../core/skeleton.ts';
+import { quatRotate } from '../core/math.ts';
+import { type Mesh, extractMesh } from '../core/mesh.ts';
+import { JOINT_TESTS, type JointTest, type SkinData, computeSkinData, jointTestPose, measureJoint } from '../core/skinning.ts';
+import { MeshView } from '../render/meshView.ts';
+import { type Design, defaultDesign, hexToRgb, parseDesign, rgbToHex, serializeDesign } from '../core/design.ts';
+import { type HelperShape, helperOptions, helperTriples, jointPlanes, prepareWeights, weightsAt } from '../core/weights.ts';
+import { type Camera, RaymarchRenderer, type StyleParams, type ViewParams, cameraBasis, screenRay, worldToScreen } from '../render/raymarch.ts';
+
+// ?render: 그림 전용(MCP 그림 도구가 씀). 패널을 숨깁니다.
+if (new URLSearchParams(location.search).has('render')) document.body.classList.add('render-only');
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const renderer = new RaymarchRenderer(canvas);
+renderer.renderScale = 0.75;
+const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
+
+const cam: Camera = { target: [0, 0.95, 0], yaw: 0.45, pitch: 0.1, distance: 3.2, fovY: 0.75 };
+const style: StyleParams = { noiseAmp: 0.0006, noiseFreq: 40, jelly: 0.3 };
+const view: ViewParams = { mode: 'surface', selectedBone: -1, showSkeleton: true };
+const params: HumanoidParams = { ...DEFAULT_HUMANOID };
+let planted: PlantSpec[] = [];
+let useHelpers = true;
+/** 몸 색(설계 JSON palette). 기본은 틀의 색입니다. */
+let bodyColors: BodyColors = DEFAULT_COLORS;
+let build: HumanoidBuild = buildHumanoid(params, planted, useHelpers, bodyColors);
+/** 마지막으로 클릭한 몸 표면 자리. 본 심기의 뿌리가 됩니다. */
+let lastHit: { bone: number; point: Vec3; normal: Vec3 } | null = null;
+/** 고른 심은 사슬의 번호(planted 안), 없으면 -1 */
+let selectedPlant = -1;
+// 움직임
+let rig = new MotionRig(build.skeleton, planted);
+let motionMode: MotionMode = 'still';
+let armsDown = 0;
+let animTime = 0;
+let posed: PosedSkeleton | null = null;
+/** 지금 화면에 그린(자세가 적용된) 부품. 클릭 판정이 씁니다. */
+let currentParts: Part[] = build.parts;
+// 관절 비교
+const meshView = new MeshView(renderer.gl);
+const cmp = { highlight: true, on: false, test: 'elbow' as JointTest, amount: 1, mesh: null as Mesh | null, sd: null as SkinData | null, dirty: true };
+
+const PARAM_LABEL: Record<keyof HumanoidParams, string> = {
+  legLength: '다리 길이',
+  torsoLength: '상체 길이',
+  neckLength: '목 길이',
+  headHeight: '머리 높이',
+  armLength: '팔 길이 (어깨~손목)',
+  shoulderWidth: '어깨 폭',
+  torsoDepth: '몸통 두께 (가슴 앞뒤)',
+  limbThickness: '팔다리 굵기 (허벅지 지름)',
+  fingerLength: '손가락 길이 (가운뎃손가락)',
+  fingerThickness: '손가락 굵기 (지름)',
+  fingerSpread: '손가락 벌림 (도)',
+};
+const PARAM_GROUPS: [string, (keyof HumanoidParams)[]][] = [
+  ['키를 이루는 길이 (더한 값이 키)', [...HEIGHT_PARTS]],
+  ['폭과 굵기', ['armLength', 'shoulderWidth', 'torsoDepth', 'limbThickness']],
+  ['손가락', ['fingerLength', 'fingerThickness', 'fingerSpread']],
+];
+const HEIGHT_RANGE: [number, number] = [0.8, 2.6];
+const bodyHeight = () => humanoidHeight(params);
+
+function rebuild(keepTarget = false) {
+  const prevName = build.skeleton.bones[view.selectedBone]?.name;
+  build = buildHumanoid(params, planted, useHelpers, bodyColors);
+  rig = new MotionRig(build.skeleton, planted);
+  cmp.dirty = true;
+  if (cmp.on) scheduleCompareRebuild();
+  applyPose();
+  if (!keepTarget) cam.target = [0, bodyHeight() * 0.54, 0];
+  refreshBoneSelect();
+  view.selectedBone = prevName ? build.skeleton.bones.findIndex((b) => b.name === prevName) : -1;
+  ($<HTMLSelectElement>('bone')).value = String(view.selectedBone);
+  refreshOverlay();
+  const errs = checkTemplateIntact(build, params);
+  $('plantErrors').textContent = errs.join(' ');
+  updateStats();
+}
+
+function refreshBoneSelect() {
+  const sel = $<HTMLSelectElement>('bone');
+  sel.innerHTML = `<option value="-1">(없음)</option>` + build.skeleton.bones.map((b, i) => `<option value="${i}">${b.name}</option>`).join('');
+}
+
+/** 고른 본(심은 사슬이면 사슬 전체)을 노랗게 칠합니다. */
+function refreshOverlay() {
+  const sel = new Set<number>([view.selectedBone]);
+  if (selectedPlant >= 0 && planted[selectedPlant]) {
+    for (const n of plantBoneNames(planted[selectedPlant])) sel.add(build.skeleton.bones.findIndex((b) => b.name === n));
+  }
+  renderer.setSkeleton(overlaySkeleton(), sel, build.templateBoneCount);
+}
+
+/** 자세가 있으면 자세 뼈대. IK 타깃 보조 본은 자세의 손끝·발목 자리에 그립니다. */
+function overlaySkeleton() {
+  if (!posed) return build.skeleton;
+  const sk = posedSkeleton(build.skeleton, posed);
+  const at = (n: string) => sk.bones.find((x) => x.name === n);
+  return {
+    bones: sk.bones.map((bn) => {
+      const m = /^(Left|Right)(Hand|Foot)IK$/.exec(bn.name);
+      if (!m) return bn;
+      const src = at(m[2] === 'Hand' ? `${m[1]}Hand` : `${m[1]}LowerLeg`);
+      if (!src) return bn;
+      const lift = v3.len(v3.sub(bn.tail, bn.head));
+      return { ...bn, head: src.tail, tail: v3.add(src.tail, [0, lift, 0]) };
+    }),
+  };
+}
+
+/** 지금 시간의 자세를 풀어 부품과 뼈대 겹쳐 그리기를 갱신합니다. */
+function applyPose() {
+  const pose = rig.poseAt(animTime, { mode: motionMode, armsDown, height: bodyHeight() });
+  posed = solvePose(build.skeleton, pose, rig.parents);
+  currentParts = poseParts(build.parts, boneIndex(build.skeleton), posed);
+  renderer.setParts(currentParts, boneIndex(build.skeleton));
+  // 웨이트 보기의 팔꿈치·무릎 관절 면(자세를 따라 움직임)
+  renderer.setJointPlanes(jointPlanes(posedSkeleton(build.skeleton, posed), prepareParts(currentParts)));
+  if (view.showSkeleton) refreshOverlaySkeletonOnly();
+}
+
+function refreshOverlaySkeletonOnly() {
+  const sel = new Set<number>([view.selectedBone]);
+  if (selectedPlant >= 0 && planted[selectedPlant]) {
+    for (const n of plantBoneNames(planted[selectedPlant])) sel.add(build.skeleton.bones.findIndex((b) => b.name === n));
+  }
+  renderer.setSkeleton(overlaySkeleton(), sel, build.templateBoneCount);
+}
+
+function plantOfBone(i: number): number {
+  const name = build.skeleton.bones[i]?.name;
+  if (!name) return -1;
+  return planted.findIndex((s) => plantBoneNames(s).includes(name));
+}
+
+function selectBone(i: number) {
+  view.selectedBone = i;
+  ($<HTMLSelectElement>('bone')).value = String(i);
+  selectedPlant = plantOfBone(i);
+  refreshOverlay();
+  renderPlantEditor();
+}
+
+// ---- 본 심기 ----
+function uniquePlantName(): string {
+  for (let n = 1; ; n++) if (!planted.some((s) => s.name === `Plant${n}`)) return `Plant${n}`;
+}
+
+function addPlantAtHit() {
+  if (!lastHit) return;
+  const parent = build.skeleton.bones[lastHit.bone];
+  const spec = plantFromSurface(parent, lastHit.point, lastHit.normal, uniquePlantName());
+  planted = [...planted, spec];
+  rebuild(true);
+  selectBone(build.skeleton.bones.findIndex((b) => b.name === plantBoneNames(spec)[0]));
+}
+
+/** 고른 사슬의 끝점(월드) */
+function plantTip(i: number): Vec3 | null {
+  const names = plantBoneNames(planted[i]);
+  const bi = build.skeleton.bones.findIndex((x) => x.name === names[names.length - 1]);
+  if (bi < 0) return null;
+  return posed ? posed.tail[bi] : build.skeleton.bones[bi].tail;
+}
+
+function updatePlant(i: number, patch: Partial<PlantSpec>) {
+  planted = planted.map((s, j) => (j === i ? { ...s, ...patch } : s));
+  const keepName = plantBoneNames(planted[i])[0];
+  rebuild(true);
+  const idx = build.skeleton.bones.findIndex((b) => b.name === keepName);
+  view.selectedBone = idx;
+  selectedPlant = i;
+  ($<HTMLSelectElement>('bone')).value = String(idx);
+  refreshOverlay();
+}
+
+const MOTION_LABEL: Record<MotionRule['kind'], string> = { none: '없음 (부모를 따름)', sway: '흔들림 (사슬 물리)', spin: '고정 회전' };
+
+function renderPlantEditor() {
+  const box = $<HTMLDivElement>('plantEditor');
+  if (selectedPlant < 0 || !planted[selectedPlant]) { box.innerHTML = ''; return; }
+  const i = selectedPlant;
+  const s = planted[i];
+  const hex = '#' + s.color.map((c) => Math.round(Math.max(0, Math.min(1, c)) * 255).toString(16).padStart(2, '0')).join('');
+  const range = (key: string, label: string, min: number, max: number, step: number, value: number) =>
+    `<label>${label} <output>${value.toFixed(step < 0.01 ? 3 : step < 1 ? 2 : 0)}</output><input data-k="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" /></label>`;
+  let motion = '';
+  if (s.motion.kind === 'sway') {
+    motion = range('m.stiffness', '뻣뻣함', 0, 1, 0.05, s.motion.stiffness) + range('m.damping', '감쇠', 0, 1, 0.05, s.motion.damping) + range('m.gravity', '중력 배율', 0, 2, 0.05, s.motion.gravity);
+  } else if (s.motion.kind === 'spin') {
+    motion = range('m.speed', '초당 바퀴', -4, 4, 0.1, s.motion.speed);
+  }
+  box.innerHTML = `<div class="box">
+    <label>이름 <input data-k="name" type="text" value="${s.name}" /></label>
+    <p class="hint">부모: ${s.parent}</p>
+    ${range('segments', '마디 수', PLANT_LIMITS.segments[0], PLANT_LIMITS.segments[1], 1, s.segments)}
+    ${range('length', '길이 (m)', PLANT_LIMITS.length[0], 0.9, 0.005, s.length)}
+    ${range('radiusRoot', '뿌리 반지름 (m)', PLANT_LIMITS.radius[0], 0.09, 0.001, s.radiusRoot)}
+    ${range('radiusTip', '끝 반지름 (m)', PLANT_LIMITS.radius[0], 0.09, 0.001, s.radiusTip)}
+    ${range('droop', '처짐', 0, 0.6, 0.02, s.droop)}
+    <label>색 <input data-k="color" type="color" value="${hex}" /></label>
+    <label>움직임 <select data-k="motion">${(Object.keys(MOTION_LABEL) as MotionRule['kind'][]).map((k) => `<option value="${k}"${k === s.motion.kind ? ' selected' : ''}>${MOTION_LABEL[k]}</option>`).join('')}</select></label>
+    ${motion}
+    <button class="wide danger" data-k="delete">이 사슬 지우기</button>
+  </div>`;
+  box.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const k = el.dataset.k!;
+      const val = Number(el.value);
+      const out = el.parentElement!.querySelector('output');
+      if (out) out.value = String(val);
+      const cur = planted[i];
+      if (k.startsWith('m.')) updatePlant(i, { motion: { ...cur.motion, [k.slice(2)]: val } as MotionRule });
+      else updatePlant(i, { [k]: val } as Partial<PlantSpec>);
+    });
+  });
+  box.querySelector<HTMLInputElement>('input[data-k="name"]')!.addEventListener('change', (e) => {
+    const name = (e.target as HTMLInputElement).value.trim();
+    // 자식 사슬이 이 사슬 본을 부모로 쓰면 부모 이름도 같이 바꿉니다.
+    const oldNames = plantBoneNames(planted[i]);
+    planted = planted.map((x, j) => {
+      if (j === i) return { ...x, name };
+      const at = oldNames.indexOf(x.parent);
+      return at >= 0 ? { ...x, parent: `${name}_${at + 1}` } : x;
+    });
+    updatePlant(i, {});
+    renderPlantEditor();
+  });
+  box.querySelector<HTMLInputElement>('input[data-k="color"]')!.addEventListener('input', (e) => {
+    const h = (e.target as HTMLInputElement).value;
+    updatePlant(i, { color: [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16) / 255) as Vec3 });
+  });
+  box.querySelector<HTMLSelectElement>('select[data-k="motion"]')!.addEventListener('change', (e) => {
+    const kind = (e.target as HTMLSelectElement).value as MotionRule['kind'];
+    const m: MotionRule = kind === 'sway' ? { kind, stiffness: 0.5, damping: 0.3, gravity: 1 } : kind === 'spin' ? { kind, speed: 1 } : { kind };
+    updatePlant(i, { motion: m });
+    renderPlantEditor();
+  });
+  box.querySelector<HTMLButtonElement>('button[data-k="delete"]')!.addEventListener('click', () => {
+    // 이 사슬에 매달린 다른 사슬도 같이 지웁니다.
+    const doomed = new Set<string>(plantBoneNames(planted[i]));
+    const keep: PlantSpec[] = [];
+    for (const x of planted) {
+      if (x === planted[i] || doomed.has(x.parent)) { plantBoneNames(x).forEach((n) => doomed.add(n)); continue; }
+      keep.push(x);
+    }
+    planted = keep;
+    selectedPlant = -1;
+    view.selectedBone = -1;
+    rebuild(true);
+    renderPlantEditor();
+  });
+}
+
+/** 비교 화면은 왼쪽 패널을 피해 그립니다(캔버스 픽셀). */
+function panelInset(): number {
+  const r = document.getElementById('panel')!.getBoundingClientRect();
+  return Math.round((r.right + 8) * (canvas.width / canvas.clientWidth));
+}
+
+let cmpTimer = 0;
+function scheduleCompareRebuild() {
+  clearTimeout(cmpTimer);
+  $('cmpStats').innerHTML = '<dt>메시</dt><dd>만드는 중…</dd>';
+  cmpTimer = window.setTimeout(() => { buildCompareMesh(); updateCompareStats(); }, 200);
+}
+
+/** 바인드 자세의 SDF에서 메시를 뽑고 정점 웨이트를 구합니다(격자 8mm). */
+function buildCompareMesh() {
+  const t0 = performance.now();
+  const pps = prepareParts(build.parts);
+  cmp.mesh = extractMesh(pps, { cell: 0.008 });
+  const t1 = performance.now();
+  cmp.sd = computeSkinData(cmp.mesh, prepareWeights(pps, build.skeleton.bones.map((b) => b.name), build.skeleton), helperTriples(build.skeleton));
+  const t2 = performance.now();
+  meshView.setMesh(cmp.mesh, cmp.sd);
+  cmp.dirty = false;
+  cmpBuildInfo = `${(cmp.mesh.indices.length / 3).toLocaleString()}개 · 메시 ${((t1 - t0) / 1000).toFixed(1)}s · 웨이트 ${((t2 - t1) / 1000).toFixed(1)}s`;
+}
+let cmpBuildInfo = '';
+
+function updateCompareStats() {
+  if (!cmp.mesh || !cmp.sd) return;
+  const r = measureJoint(cmp.mesh, cmp.sd, build.skeleton, cmp.test, cmp.amount);
+  const deg = (JOINT_TESTS[cmp.test].maxDeg * cmp.amount).toFixed(0);
+  $('cmpStats').innerHTML =
+    `<dt>삼각형</dt><dd>${cmpBuildInfo}</dd>` +
+    `<dt>${JOINT_TESTS[cmp.test].label} ${deg}°</dt><dd></dd>` +
+    `<dt>LBS 부피 변화</dt><dd>${(r.lbs.ratio * 100).toFixed(1)}%</dd>` +
+    `<dt>DQS 부피 변화</dt><dd>${(r.dqs.ratio * 100).toFixed(1)}%</dd>`;
+}
+
+function focusCompareCamera() {
+  const b = build.skeleton.bones.find((x) => x.name === JOINT_TESTS[cmp.test].bone)!;
+  const k = Math.max(0.7, bodyHeight() / 1.75);
+  cam.target = [...b.head];
+  if (cmp.test === 'elbow') { cam.yaw = 0; cam.pitch = 1.15; cam.distance = 1.1 * k; }
+  else if (cmp.test === 'knee') { cam.yaw = Math.PI / 2; cam.pitch = 0.1; cam.distance = 1.3 * k; }
+  else { cam.yaw = 0; cam.pitch = 0.1; cam.distance = 1.3 * k; cam.target = [b.head[0] - 0.14, b.head[1] - 0.2, 0]; }
+  autoSpin = false;
+}
+
+function setCompare(on: boolean) {
+  cmp.on = on;
+  ($<HTMLSelectElement>('cmpTest')).value = cmp.test;
+  $('cmpToggle').textContent = on ? '비교 화면 끄기' : '메시를 뽑아 비교 화면 켜기';
+  $('cmpLabels').hidden = !on;
+  if (on) {
+    if (cmp.dirty) buildCompareMesh();
+    updateCompareStats();
+    focusCompareCamera();
+  } else {
+    cam.target = [0, bodyHeight() * 0.54, 0];
+    cam.distance = 3.2;
+  }
+}
+
+function runExport() {
+  const btn = $<HTMLButtonElement>('exportBtn');
+  btn.disabled = true;
+  btn.textContent = '내보내는 중… (메시 → 면 줄이기 → 웨이트 → 클립)';
+  const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (e) => {
+    const d = e.data;
+    btn.disabled = false;
+    btn.textContent = 'GLB 내보내기 (보조 본 있음·없음 두 파일)';
+    worker.terminate();
+    if (!d.ok) { $('exportStats').innerHTML = `<dt>실패</dt><dd>${d.error}</dd>`; return; }
+    for (const f of d.files as { name: string; bytes: Uint8Array }[]) {
+      const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: 'model/gltf-binary' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    $('exportStats').innerHTML =
+      `<dt>삼각형</dt><dd>${Math.round(d.rawTriangles).toLocaleString()} → ${Math.round(d.triangles).toLocaleString()}</dd>` +
+      `<dt>덩어리</dt><dd>${d.components}</dd>` +
+      `<dt>부피</dt><dd>${d.volumeL.toFixed(1)} L</dd>` +
+      `<dt>걸린 시간</dt><dd>${d.seconds.toFixed(1)} s</dd>`;
+  };
+  worker.postMessage({ params: { ...params }, planted, name: currentDesign().name, colors: bodyColors });
+}
+
+const paramInputs = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
+/** 슬라이더 위치와 숫자를 지금 매개변수에 맞춥니다(키는 부위 길이의 합). */
+function syncParamUi() {
+  for (const [key, { input, out }] of paramInputs) {
+    const v = key === 'height' ? bodyHeight() : params[key as keyof HumanoidParams];
+    input.value = String(v);
+    out.value = key === 'fingerSpread' ? v.toFixed(1) : `${(v * 100).toFixed(1)}cm`;
+  }
+}
+
+// ---- 설계 JSON 저장·불러오기·검사 ----
+function currentDesign(): Design {
+  const d = defaultDesign(($('designName').value || 'Character').replace(/[^A-Za-z0-9_]/g, '_').replace(/^[^A-Za-z]/, 'C'));
+  d.body = { ...params };
+  d.plants = planted.map((p) => ({ ...p }));
+  d.helpers = useHelpers;
+  d.palette = { skin: rgbToHex(bodyColors.skin), shirt: rgbToHex(bodyColors.shirt), pants: rgbToHex(bodyColors.pants), shoes: rgbToHex(bodyColors.shoes) };
+  return d;
+}
+
+function applyDesign(d: Design) {
+  Object.assign(params, d.body);
+  planted = d.plants.map((p) => ({ ...p }));
+  useHelpers = d.helpers;
+  ($('helpers') as HTMLInputElement).checked = useHelpers;
+  bodyColors = { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) };
+  $('designName').value = d.name;
+  selectedPlant = -1;
+  view.selectedBone = -1;
+  syncParamUi();
+  syncColorUi();
+  rebuild();
+  renderPlantEditor();
+}
+
+function syncColorUi() {
+  $('colSkin').value = rgbToHex(bodyColors.skin);
+  $('colShirt').value = rgbToHex(bodyColors.shirt);
+  $('colPants').value = rgbToHex(bodyColors.pants);
+  $('colShoes').value = rgbToHex(bodyColors.shoes);
+}
+
+function bindDesignUi() {
+  for (const [id, key] of [['colSkin', 'skin'], ['colShirt', 'shirt'], ['colPants', 'pants'], ['colShoes', 'shoes']] as const) {
+    $(id).addEventListener('input', () => { bodyColors = { ...bodyColors, [key]: hexToRgb($(id).value) }; rebuild(true); });
+  }
+  syncColorUi();
+  $('designSave').addEventListener('click', () => {
+    const d = currentDesign();
+    const url = URL.createObjectURL(new Blob([serializeDesign(d)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${d.name}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+  $('designLoad').addEventListener('click', () => $('designFile').click());
+  $('designFile').addEventListener('change', async () => {
+    const f = ($('designFile') as HTMLInputElement).files?.[0];
+    if (!f) return;
+    const p = parseDesign(await f.text());
+    if (!p.design) { $('checkStats').innerHTML = `<dt>불러오기 실패</dt><dd class="bad">${p.errors.join(' ')}</dd>`; return; }
+    applyDesign(p.design);
+    $('checkStats').innerHTML = `<dt>불러옴</dt><dd>${p.design.name}</dd>`;
+    ($('designFile') as HTMLInputElement).value = '';
+  });
+  $('designCheck').addEventListener('click', () => {
+    const btn = $<HTMLButtonElement>('designCheck');
+    btn.disabled = true;
+    $('checkStats').innerHTML = '<dt>검사</dt><dd>하는 중…</dd>';
+    const worker = new Worker(new URL('./checkWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      btn.disabled = false;
+      worker.terminate();
+      const r = e.data;
+      if (!r.ok) { $('checkStats').innerHTML = `<dt>오류</dt><dd class="bad">${r.error}</dd>`; return; }
+      $('checkStats').innerHTML = (r.items as { name: string; ok: boolean; detail: string }[]).map((x) =>
+        `<dt>${x.name}</dt><dd class="${x.ok ? '' : 'bad'}" title="${x.detail.replace(/"/g, "'")}">${x.ok ? '통과' : '반려'}</dd>`).join('') +
+        `<dt><b>${r.passed ? '통과' : '반려'}</b></dt><dd>${r.seconds.toFixed(1)}s</dd>` +
+        (r.passed ? '' : `<dt></dt><dd class="bad" style="text-align:left">${(r.reasons as string[]).join('<br>')}</dd>`);
+    };
+    worker.postMessage({ design: JSON.parse(serializeDesign(currentDesign())), level: 'fast' });
+  });
+}
+
+function bindUi() {
+  bindDesignUi();
+  $<HTMLButtonElement>('exportBtn').addEventListener('click', runExport);
+  const ts = $<HTMLSelectElement>('cmpTest');
+  ts.innerHTML = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `<option value="${k}">${JOINT_TESTS[k].label} (${JOINT_TESTS[k].maxDeg}°)</option>`).join('');
+  ts.addEventListener('change', () => { cmp.test = ts.value as JointTest; if (cmp.on) { updateCompareStats(); focusCompareCamera(); } });
+  $('cmpAmt').addEventListener('input', () => { cmp.amount = Number($('cmpAmt').value); $('cmpAmtOut').value = cmp.amount.toFixed(2); if (cmp.on) updateCompareStats(); });
+  $('cmpAmtOut').value = cmp.amount.toFixed(2);
+  $('cmpToggle').addEventListener('click', () => setCompare(!cmp.on));
+  $('helpers').addEventListener('change', () => { useHelpers = $('helpers').checked; rebuild(true); if (cmp.on) { buildCompareMesh(); updateCompareStats(); } });
+
+  // 비율 슬라이더: 키(부위 길이의 합) + 부위별 길이 + 폭·굵기 + 손가락. 길이·굵기는 cm로 보여 줍니다.
+  const box = $<HTMLDivElement>('params');
+  const mkRange = (label: string, key: keyof HumanoidParams | 'height', min: number, max: number, step: number, onInput: (v: number) => void) => {
+    const el = document.createElement('label');
+    el.innerHTML = `${label} <output></output><input type="range" min="${min}" max="${max}" step="${step}" />`;
+    const input = el.querySelector('input')!;
+    input.addEventListener('input', () => onInput(Number(input.value)));
+    box.appendChild(el);
+    paramInputs.set(key, { input, out: el.querySelector('output')! });
+  };
+  mkRange('<b>키</b>', 'height', HEIGHT_RANGE[0], HEIGHT_RANGE[1], 0.005, (v) => {
+    // 네 부위를 지금 비율 그대로 늘리거나 줄입니다. 굵기는 그대로입니다.
+    Object.assign(params, withHeight(params, v));
+    syncParamUi();
+    rebuild();
+  });
+  for (const [title, keys] of PARAM_GROUPS) {
+    const h = document.createElement('p');
+    h.className = 'hint';
+    h.textContent = title;
+    box.appendChild(h);
+    for (const key of keys) {
+      const [min, max, step] = HUMANOID_PARAM_RANGES[key];
+      mkRange(PARAM_LABEL[key], key, min, max, step, (v) => {
+        params[key] = v;
+        syncParamUi();
+        rebuild();
+      });
+    }
+  }
+  syncParamUi();
+
+  refreshBoneSelect();
+  const sel = $<HTMLSelectElement>('bone');
+  sel.addEventListener('change', () => selectBone(Number(sel.value)));
+
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('#mode button')) {
+    btn.addEventListener('click', () => {
+      view.mode = btn.dataset.mode as ViewParams['mode'];
+      document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b === btn));
+      if (view.mode === 'weight' && view.selectedBone < 0) selectBone(build.skeleton.bones.findIndex((b) => b.name === 'LeftUpperArm'));
+    });
+  }
+  $('skel').addEventListener('change', () => { view.showSkeleton = $('skel').checked; });
+  $('jelly').addEventListener('input', () => { style.jelly = Number($('jelly').value); $('jellyOut').value = style.jelly.toFixed(2); });
+  $('jellyOut').value = style.jelly.toFixed(2);
+  $('scale').addEventListener('input', () => { renderer.renderScale = Number($('scale').value); $('scaleOut').value = renderer.renderScale.toFixed(2); });
+  $('scaleOut').value = renderer.renderScale.toFixed(2);
+  $<HTMLButtonElement>('plantAdd').addEventListener('click', addPlantAtHit);
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('#motion button')) {
+    btn.addEventListener('click', () => {
+      motionMode = btn.dataset.m as MotionMode;
+      document.querySelectorAll('#motion button').forEach((b) => b.classList.toggle('on', b === btn));
+    });
+  }
+  $('arms').addEventListener('input', () => { armsDown = Number($('arms').value); $('armsOut').value = armsDown.toFixed(2); });
+  $('armsOut').value = armsDown.toFixed(2);
+
+  // 끌기 = 돌리기(심은 사슬 끝점 위에서 시작하면 끝점 옮기기), 짧은 클릭 = 본 고르기, 휠 = 거리
+  let drag: { x: number; y: number; moved: number; tip: number; depth: number } | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    let tip = -1;
+    let depth = 0;
+    if (selectedPlant >= 0 && view.showSkeleton) {
+      const t = plantTip(selectedPlant);
+      const sp = t && worldToScreen(cam, t, canvas.clientWidth, canvas.clientHeight);
+      if (t && sp && Math.hypot(sp.x - e.clientX, sp.y - e.clientY) < 14) {
+        tip = selectedPlant;
+        depth = v3.dot(v3.sub(t, cameraBasis(cam).pos), cameraBasis(cam).fwd);
+      }
+    }
+    drag = { x: e.clientX, y: e.clientY, moved: 0, tip, depth };
+    autoSpin = false;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (drag && drag.moved < 4 && drag.tip < 0) pickAt(e.clientX, e.clientY);
+    if (drag && drag.tip >= 0) renderPlantEditor();
+    drag = null;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
+    if (drag.tip >= 0) {
+      // 끝점을 카메라와 마주 보는 평면(처음 깊이) 위에서 옮깁니다.
+      const { ro, rd } = screenRay(cam, e.clientX, e.clientY, canvas.clientWidth, canvas.clientHeight);
+      const f = cameraBasis(cam).fwd;
+      const t = drag.depth / Math.max(1e-6, v3.dot(rd, f));
+      const s = planted[drag.tip];
+      const pi = build.skeleton.bones.findIndex((b) => b.name === s.parent);
+      const parent = build.skeleton.bones[pi];
+      // 자세가 적용된 화면에서 끈 점을 바인드 자세 기준으로 되돌립니다.
+      const tipPosed = v3.add(ro, v3.scale(rd, t));
+      const tipWorld = posed ? applyXf(invertXf(posed.skin[pi]), tipPosed) : tipPosed;
+      if (parent) {
+        planted = planted.map((x, j) => (j === drag!.tip ? retargetTip(parent, x, tipWorld) : x));
+        updatePlant(drag.tip, {});
+      }
+    } else {
+      cam.yaw -= (e.clientX - drag.x) * 0.006;
+      cam.pitch = Math.max(-0.4, Math.min(1.3, cam.pitch + (e.clientY - drag.y) * 0.006));
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  });
+  canvas.addEventListener('wheel', (e) => {
+    cam.distance = Math.max(0.4, Math.min(12, cam.distance * Math.exp(e.deltaY * 0.001)));
+  }, { passive: true });
+}
+
+/** 클릭한 곳까지 CPU에서 같은 SDF로 광선을 쏘고, 그 점의 웨이트가 가장 큰 본을 고릅니다. 자리와 바깥 방향도 기억합니다. */
+function pickAt(x: number, y: number) {
+  const { ro, rd } = screenRay(cam, x, y, canvas.clientWidth, canvas.clientHeight);
+  const pps = prepareParts(currentParts);
+  let t = 0;
+  for (let i = 0; i < 256 && t < 30; i++) {
+    const p: Vec3 = v3.add(ro, v3.scale(rd, t));
+    const d = sceneDistance(pps, p);
+    if (d < 0.0005) {
+      const w = prepareWeights(pps, build.skeleton.bones.map((b) => b.name), build.skeleton);
+      const vw = weightsAt(w, p);
+      const e = 0.0005;
+      const n = v3.norm([
+        sceneDistance(pps, [p[0] + e, p[1], p[2]]) - sceneDistance(pps, [p[0] - e, p[1], p[2]]),
+        sceneDistance(pps, [p[0], p[1] + e, p[2]]) - sceneDistance(pps, [p[0], p[1] - e, p[2]]),
+        sceneDistance(pps, [p[0], p[1], p[2] + e]) - sceneDistance(pps, [p[0], p[1], p[2] - e]),
+      ]);
+      if (vw.bones.length) {
+        // 자세가 적용된 점을 그 본의 바인드 자세 기준으로 되돌려 기억합니다(심기는 바인드 기준).
+        const inv = posed ? invertXf(posed.skin[vw.bones[0]]) : null;
+        lastHit = { bone: vw.bones[0], point: inv ? applyXf(inv, p) : p, normal: inv ? quatRotate(inv.q, n) : n };
+        $<HTMLButtonElement>('plantAdd').disabled = false;
+        $<HTMLButtonElement>('plantAdd').textContent = `${build.skeleton.bones[vw.bones[0]].name}에 본 사슬 더하기`;
+        selectBone(vw.bones[0]);
+      }
+      return;
+    }
+    t += d;
+  }
+}
+
+// 설계 JSON 안의 사슬 사양을 월드에서 확인할 때 씁니다(측정 훅).
+export function plantRootWorld(s: PlantSpec): Vec3 | null {
+  const parent = build.skeleton.bones.find((b) => b.name === s.parent);
+  if (!parent) return null;
+  return v3.add(parent.head, mat3MulVec(quatToMat3(parent.rotation), s.offset));
+}
+
+let fpsText = '—';
+function updateStats() {
+  const bones = build.skeleton.bones;
+  document.getElementById('stats')!.innerHTML =
+    `<dt>본</dt><dd>${bones.length} (보조 ${bones.filter((b) => b.helper).length})</dd>` +
+    `<dt>부품</dt><dd>${build.parts.length}</dd>` +
+    `<dt>fps</dt><dd>${fpsText}</dd>`;
+}
+
+const frameTimes: number[] = [];
+let last = performance.now();
+let statsAt = 0;
+let autoSpin = true;
+let benchRunning = false;
+
+function frame(now: number) {
+  if (benchRunning) return;
+  frameTimes.push(now - last);
+  last = now;
+  if (frameTimes.length > 120) frameTimes.shift();
+  if (autoSpin) cam.yaw += 0.003;
+  animTime += Math.min(0.05, frameTimes[frameTimes.length - 1] / 1000);
+  if (cmp.on && cmp.mesh) {
+    renderer.resize();
+    meshView.setPose(solvePose(build.skeleton, jointTestPose(build.skeleton, cmp.test, cmp.amount)).skin);
+    meshView.renderSplit(cam, canvas.width, canvas.height, cmp.highlight ? build.skeleton.bones.findIndex((b) => b.name === JOINT_TESTS[cmp.test].bone) : -1, panelInset());
+  } else {
+    applyPose();
+    renderer.render(cam, style, view);
+  }
+  if (now - statsAt > 500) {
+    statsAt = now;
+    fpsText = (1000 / (frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length)).toFixed(0);
+    updateStats();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---- 측정용 훅: scripts/bench/*.ts가 부릅니다 ----
+export interface BenchCase { parts: number; creatures: number; scale: number; seconds: number }
+export interface BenchResult extends BenchCase {
+  width: number; height: number; frames: number;
+  frameMsMedian: number; frameMsP95: number; fpsFromFrames: number;
+  gpuMsMedian: number | null; gpuMsP95: number | null; gpuSamples: number;
+}
+
+const pct = (xs: number[], p: number) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))];
+};
+const raf = () => new Promise<number>((r) => requestAnimationFrame(r));
+const px = new Uint8Array(4);
+function renderSynced(): number {
+  const gl = renderer.gl;
+  const t0 = performance.now();
+  renderer.render(cam, style, view);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return performance.now() - t0;
+}
+
+function applyCase(c: BenchCase) {
+  renderer.renderScale = c.scale;
+  view.showSkeleton = false;
+  renderer.setParts(makeBenchScene(c.parts, c.creatures));
+  cam.target = [0, 0.95, 0];
+  cam.distance = 2.6 + c.creatures;
+}
+
+async function runCase(c: BenchCase): Promise<BenchResult> {
+  applyCase(c);
+  for (let i = 0; i < 30; i++) { cam.yaw += 0.003; renderSynced(); await raf(); }
+  renderer.gpuSamples.length = 0;
+  const times: number[] = [];
+  const end = performance.now() + c.seconds * 1000;
+  while (performance.now() < end) {
+    cam.yaw += 0.003;
+    times.push(renderSynced());
+    await raf();
+  }
+  for (let i = 0; i < 10; i++) { renderer.render(cam, style, view); await raf(); }
+  const g = renderer.gpuSamples.slice();
+  const med = pct(times, 0.5);
+  return {
+    ...c, width: canvas.width, height: canvas.height, frames: times.length,
+    frameMsMedian: med, frameMsP95: pct(times, 0.95), fpsFromFrames: 1000 / med,
+    gpuMsMedian: g.length ? pct(g, 0.5) : null, gpuMsP95: g.length ? pct(g, 0.95) : null, gpuSamples: g.length,
+  };
+}
+
+/** 장면 확인용: 사람형을 정해진 카메라·보기로 그립니다. */
+export interface ShotCase { colors?: BodyColors; height?: number; helpers?: boolean; compare?: JointTest; compareAmount?: number; motion?: MotionMode; time?: number; armsDown?: number; planted?: PlantSpec[]; params?: Partial<HumanoidParams>; mode?: ViewParams['mode']; bone?: string; skeleton?: boolean; yaw?: number; pitch?: number; distance?: number; target?: Vec3 }
+
+declare global {
+  interface Window {
+    rigsmithBench: {
+      gpu: () => string;
+      hasTimer: () => boolean;
+      run: (cases: BenchCase[]) => Promise<BenchResult[]>;
+      pose: (c: BenchCase, yaw: number) => Promise<void>;
+      shot: (s: ShotCase) => Promise<void>;
+    };
+  }
+}
+window.rigsmithBench = {
+  gpu: () => renderer.gpuName,
+  hasTimer: () => renderer.hasGpuTimer,
+  run: async (cases) => {
+    benchRunning = true;
+    renderer.fixedSize = [1280, 720];
+    await raf();
+    const out: BenchResult[] = [];
+    for (const c of cases) out.push(await runCase(c));
+    return out;
+  },
+  pose: async (c, yaw) => {
+    benchRunning = true;
+    applyCase(c);
+    cam.yaw = yaw;
+    renderer.render(cam, style, view);
+    await raf();
+  },
+  shot: async (s) => {
+    benchRunning = true;
+    renderer.renderScale = 1;
+    Object.assign(params, DEFAULT_HUMANOID, s.params ?? {});
+    if (s.height) Object.assign(params, withHeight(params, s.height));
+    syncParamUi();
+    planted = s.planted ?? [];
+    bodyColors = s.colors ?? DEFAULT_COLORS;
+    useHelpers = s.helpers ?? true;
+    cmp.dirty = true;
+    motionMode = s.motion ?? 'still';
+    armsDown = s.armsDown ?? 0;
+    animTime = s.time ?? 0;
+    rebuild();
+    view.mode = s.mode ?? 'surface';
+    view.showSkeleton = s.skeleton ?? false;
+    selectBone(s.bone ? build.skeleton.bones.findIndex((b) => b.name === s.bone) : -1);
+    renderer.setSkeleton(build.skeleton, view.selectedBone, build.templateBoneCount);
+    cam.yaw = s.yaw ?? 0.45;
+    cam.pitch = s.pitch ?? 0.1;
+    cam.distance = s.distance ?? 3.2;
+    if (s.target) cam.target = s.target;
+    if (s.compare) {
+      cmp.test = s.compare;
+      cmp.amount = s.compareAmount ?? 1;
+      setCompare(true);
+      renderer.resize();
+      meshView.setPose(solvePose(build.skeleton, jointTestPose(build.skeleton, cmp.test, cmp.amount)).skin);
+      meshView.renderSplit(cam, canvas.width, canvas.height, cmp.highlight ? build.skeleton.bones.findIndex((b) => b.name === JOINT_TESTS[cmp.test].bone) : -1, panelInset());
+      await raf();
+      return;
+    }
+    if (cmp.on) setCompare(false);
+    applyPose();
+    renderer.render(cam, style, view);
+    await raf();
+  },
+};
+
+bindUi();
+rebuild();
+requestAnimationFrame(frame);
+
+// 화면 흐름 확인 스크립트(scripts/bench/ui-plant.ts)가 끝점 위치를 알 수 있게 합니다.
+(window as unknown as { rigsmithDebug: unknown }).rigsmithDebug = {
+  /** 확인 스크립트용: 카메라 위치를 직접 정합니다. */
+  camera: (c: Partial<Camera>) => { Object.assign(cam, c); autoSpin = false; },
+  /** 확인 스크립트용: 보조 본 웨이트 모양을 바꾸고 비교 메시를 다시 만듭니다. */
+  /** 확인 스크립트용: 비교 화면에서 시험 본 색 표시 끄기 */
+  cmpHighlight: (on: boolean) => { cmp.highlight = on; },
+  helperShape: (shape: HelperShape) => { helperOptions.shape = shape; if (cmp.on) { buildCompareMesh(); updateCompareStats(); } },
+  /** 화면 성능 확인: 캔버스 크기, 최근 프레임 간격, GPU 시간, 자세 계산(CPU) 시간 */
+  perf: () => {
+    const g = renderer.gpuSamples.slice(-60);
+    const t0 = performance.now();
+    for (let i = 0; i < 20; i++) applyPose();
+    const poseMs = (performance.now() - t0) / 20;
+    return {
+      scale: renderer.renderScale, canvas: [canvas.width, canvas.height], css: [canvas.clientWidth, canvas.clientHeight], dpr: window.devicePixelRatio,
+      frameMs: frameTimes.reduce((a, b) => a + b, 0) / Math.max(1, frameTimes.length),
+      gpuMs: g.length ? g.reduce((a, b) => a + b, 0) / g.length : null,
+      poseCpuMs: poseMs,
+    };
+  },
+  tipScreen: () => {
+    if (selectedPlant < 0) return null;
+    const t = plantTip(selectedPlant);
+    return t ? worldToScreen(cam, t, canvas.clientWidth, canvas.clientHeight) : null;
+  },
+};

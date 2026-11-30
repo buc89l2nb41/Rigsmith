@@ -1,0 +1,28 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "TallThin",
+  "template": "humanoid",
+  "style": "clay",
+  "helpers": true,
+  "body": {
+    "legLength": 1.05,
+    "torsoLength": 0.66,
+    "neckLength": 0.11,
+    "headHeight": 0.24,
+    "armLength": 0.7,
+    "shoulderWidth": 0.33,
+    "torsoDepth": 0.175,
+    "limbThickness": 0.12,
+    "fingerLength": 0.105,
+    "fingerThickness": 0.01925,
+    "fingerSpread": 6
+  },
+  "palette": {
+    "skin": "#ebc5b1",
+    "shirt": "#7fb38a",
+    "pants": "#9599aa",
+    "shoes": "#c4a28b"
+  },
+  "plants": []
+}

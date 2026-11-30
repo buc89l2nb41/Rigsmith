@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rigsmith</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/src/app/style.css" />
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="cmpLabels" hidden><span>LBS · GLB 표준</span><span>DQS · 툴 화면 전용</span></div>
+  <aside id="panel">
+    <h1>Rigsmith</h1>
+    <p class="sub">사람형 · 클레이</p>
+    <div class="seg" id="mode">
+      <button data-mode="surface" class="on">표면</button>
+      <button data-mode="weight">웨이트</button>
+    </div>
+    <label class="check"><input id="skel" type="checkbox" checked /> 뼈대 보기</label>
+    <label>본 <select id="bone"></select></label>
+    <p class="hint">몸을 클릭하면 그 자리를 가장 많이 움직이는 본이 골라집니다.</p>
+    <h2>움직임</h2>
+    <div class="seg" id="motion">
+      <button data-m="still" class="on">정지</button>
+      <button data-m="breathe">숨쉬기</button>
+      <button data-m="walk">걷기</button>
+    </div>
+    <label>팔 내리기 <output id="armsOut"></output>
+      <input id="arms" type="range" min="0" max="1" step="0.05" value="0" /></label>
+    <h2>관절 비교 (LBS · DQS)</h2>
+    <button id="cmpToggle" class="wide">메시를 뽑아 비교 화면 켜기</button>
+    <label class="check"><input id="helpers" type="checkbox" checked /> 관절 보조 본 (절반 회전)</label>
+    <label>시험 관절 <select id="cmpTest"></select></label>
+    <label>굽힘 <output id="cmpAmtOut"></output>
+      <input id="cmpAmt" type="range" min="0" max="1" step="0.01" value="1" /></label>
+    <dl id="cmpStats" class="mini"></dl>
+    <h2>본 심기</h2>
+    <button id="plantAdd" class="wide" disabled>고른 자리에 본 사슬 더하기</button>
+    <p class="hint">몸을 클릭해 자리를 고른 뒤 누릅니다. 분홍 사슬의 끝점을 끌면 방향과 길이가 바뀝니다.</p>
+    <div id="plantEditor"></div>
+    <p id="plantErrors" class="err"></p>
+    <h2>설계</h2>
+    <label>이름 <input id="designName" type="text" value="Character" /></label>
+    <div class="seg">
+      <button id="designSave">저장</button>
+      <button id="designLoad">불러오기</button>
+      <button id="designCheck">검사</button>
+    </div>
+    <input id="designFile" type="file" accept=".json,application/json" hidden />
+    <dl id="checkStats" class="mini"></dl>
+    <h2>내보내기</h2>
+    <button id="exportBtn" class="wide">GLB 내보내기 (보조 본 있음·없음 두 파일)</button>
+    <p class="hint">보조 본 있는 판: 툴이 구운 클립·Morphysics용. 없는 판: 엔진에서 다른 사람형 클립을 옮겨 붙일 때.</p>
+    <dl id="exportStats" class="mini"></dl>
+    <h2>비율</h2>
+    <div id="params"></div>
+    <h2>재질</h2>
+    <div class="colors">
+      <label>피부 <input id="colSkin" type="color" /></label>
+      <label>상의 <input id="colShirt" type="color" /></label>
+      <label>하의 <input id="colPants" type="color" /></label>
+      <label>신발 <input id="colShoes" type="color" /></label>
+    </div>
+    <label>렌더 배율 <output id="scaleOut"></output>
+      <input id="scale" type="range" min="0.4" max="1" step="0.05" value="0.75" /></label>
+    <p class="hint">낮추면 빨라지고 조금 흐려집니다. 화면 미리보기에만 쓰이고 GLB와는 상관없습니다.</p>
+    <label>젤리 정도 <output id="jellyOut"></output>
+      <input id="jelly" type="range" min="0" max="1" step="0.05" value="0.3" /></label>
+    <dl id="stats"></dl>
+  </aside>
+  <script type="module" src="/src/app/main.ts"></script>
+</body>
+</html>

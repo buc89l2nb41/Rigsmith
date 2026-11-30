@@ -1,0 +1,14 @@
+{"time":"2026-11-29T12:33:36.376Z","tool":"check","name":"Miner","level":"fast","ok":true,"reasons":[],"seconds":1.9659696999999978}
+{"time":"2026-11-29T12:33:45.480Z","tool":"check","name":"Gardener","level":"fast","ok":true,"reasons":[],"seconds":2.8501257000000004}
+{"time":"2026-11-29T12:33:53.706Z","tool":"check","name":"Kid","level":"fast","ok":true,"reasons":[],"seconds":0.8397792000000045}
+{"time":"2026-11-29T12:34:13.814Z","tool":"render","name":"Miner","view":"three-quarter","mode":"surface"}
+{"time":"2026-11-29T12:34:21.255Z","tool":"render","name":"Gardener","view":"three-quarter","mode":"surface"}
+{"time":"2026-11-29T12:34:30.645Z","tool":"render","name":"Kid","view":"three-quarter","mode":"surface"}
+{"time":"2026-11-29T12:34:46.339Z","tool":"check","name":"Kid","level":"fast","ok":true,"reasons":[],"seconds":0.9533240000000078}
+{"time":"2026-11-29T12:34:46.598Z","tool":"render","name":"Kid","view":"side","mode":"surface"}
+{"time":"2026-11-29T12:35:19.932Z","tool":"save","name":"Miner","ok":true,"reasons":[],"seconds":28.1561587}
+{"time":"2026-11-29T12:36:33.054Z","tool":"save","name":"Gardener","ok":true,"reasons":[],"seconds":68.3576055}
+{"time":"2026-11-29T12:37:14.658Z","tool":"save","name":"Kid","ok":true,"reasons":[],"seconds":35.3922317}
+{"time":"2026-11-29T12:37:24.207Z","tool":"check","name":"MinerThickHands","level":"fast","ok":false,"reasons":["[손가락 분리] LeftThumb와 LeftIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다. RightThumb와 RightIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다."],"seconds":1.6730125000000116}
+{"time":"2026-11-29T12:37:30.332Z","tool":"check","name":"MinerThickHands","level":"fast","ok":false,"reasons":["[손가락 분리] LeftThumb와 LeftIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다. RightThumb와 RightIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다."],"seconds":1.7087948000000033}
+{"time":"2026-11-29T12:37:37.833Z","tool":"check","name":"MinerThickHands","level":"fast","ok":true,"reasons":[],"seconds":1.7489071000000114}

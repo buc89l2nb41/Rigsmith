@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rigsmith": {
+      "command": "node",
+      "args": ["--import", "tsx", "scripts/mcp/server.ts"]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "rigsmith",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "bench:fps": "tsx scripts/bench/fps.ts",
+    "check": "tsx scripts/check-core.ts",
+    "shots": "tsx scripts/bench/shots.ts",
+    "joints": "tsx scripts/measure-joints.ts",
+    "export": "tsx scripts/export.ts",
+    "design": "tsx scripts/design.ts",
+    "makerhub": "node --import tsx makerhub/server.ts",
+    "verify": "node --import tsx scripts/verify/run.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "tsx": "^4.23.15",
+    "playwright-core": "^1.56.1",
+    "zod": "^4.6.7"
+  }
+}

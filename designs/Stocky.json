@@ -1,0 +1,28 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Stocky",
+  "template": "humanoid",
+  "style": "clay",
+  "helpers": true,
+  "body": {
+    "legLength": 0.48,
+    "torsoLength": 0.43,
+    "neckLength": 0.06,
+    "headHeight": 0.3,
+    "armLength": 0.45,
+    "shoulderWidth": 0.42,
+    "torsoDepth": 0.3,
+    "limbThickness": 0.22,
+    "fingerLength": 0.105,
+    "fingerThickness": 0.01925,
+    "fingerSpread": 6
+  },
+  "palette": {
+    "skin": "#ebc5b1",
+    "shirt": "#d9805a",
+    "pants": "#9599aa",
+    "shoes": "#c4a28b"
+  },
+  "plants": []
+}

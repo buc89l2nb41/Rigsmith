@@ -1,0 +1,28 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Basic",
+  "template": "humanoid",
+  "style": "clay",
+  "helpers": true,
+  "body": {
+    "legLength": 0.84,
+    "torsoLength": 0.59,
+    "neckLength": 0.0875,
+    "headHeight": 0.233,
+    "armLength": 0.569,
+    "shoulderWidth": 0.3675,
+    "torsoDepth": 0.217,
+    "limbThickness": 0.1575,
+    "fingerLength": 0.105,
+    "fingerThickness": 0.01925,
+    "fingerSpread": 6
+  },
+  "palette": {
+    "skin": "#ebc5b1",
+    "shirt": "#a2bcdd",
+    "pants": "#9599aa",
+    "shoes": "#c4a28b"
+  },
+  "plants": []
+}
