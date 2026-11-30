@@ -3,6 +3,7 @@
 import { DEFAULT_HUMANOID, HUMANOID_PARAM_RANGES, type HumanoidParams, buildHumanoid } from './humanoid.ts';
 import type { Vec3 } from './math.ts';
 import { PLANT_LIMITS, type MotionRule, type PlantSpec } from './planted.ts';
+import { STYLES, type Style } from './lowpoly.ts';
 
 export const DESIGN_FORMAT = 'rigsmith.design';
 export const DESIGN_VERSION = 1;
@@ -17,8 +18,8 @@ export interface Design {
   name: string;
   /** 지금은 사람형만 있습니다. */
   template: 'humanoid';
-  /** 지금은 클레이만 있습니다. */
-  style: 'clay';
+  /** 표면 스타일: "clay"(클레이), "lowpolyPieces"(도형풍 조각), "lowpolyJoined"(도형풍 이은). 뼈대·웨이트 기준·움직임은 같습니다. */
+  style: Style;
   /** 체형(단위 m, 벌림만 도). 빠진 값은 기본 사람(키 1.75m) 값으로 채웁니다. */
   body: HumanoidParams;
   palette: Palette;
@@ -72,7 +73,10 @@ export function parseDesign(input: unknown): ParseResult {
     else d.name = o.name;
   } else warnings.push('name이 없어 "Character"로 둡니다.');
   if (o.template !== undefined && o.template !== 'humanoid') errors.push('template은 지금 "humanoid"만 있습니다.');
-  if (o.style !== undefined && o.style !== 'clay') errors.push('style은 지금 "clay"만 있습니다.');
+  if (o.style !== undefined) {
+    if (!STYLES.includes(o.style as Style)) errors.push(`style은 ${STYLES.map((x) => `"${x}"`).join(', ')} 중 하나여야 합니다.`);
+    else d.style = o.style as Style;
+  }
   if (o.helpers !== undefined) {
     if (typeof o.helpers !== 'boolean') errors.push('helpers는 true 또는 false여야 합니다.');
     else d.helpers = o.helpers;
@@ -178,7 +182,8 @@ export function designSchemaText(): string {
     '',
     '항목',
     '- name: 영문 이름(파일 이름)',
-    '- template: "humanoid", style: "clay", helpers: true/false(관절 보조 본)',
+    '- template: "humanoid", helpers: true/false(관절 보조 본)',
+    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(도형풍 조각: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(도형풍 이은: 한 덩어리를 강하게 줄인 각진 몸)',
     '- body: 아래 값 중 바꿀 것만 적습니다',
     ranges,
     `- palette: skin, shirt, pants, shoes ("#rrggbb", 기본 ${JSON.stringify(DEFAULT_PALETTE)})`,

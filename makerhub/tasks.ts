@@ -18,7 +18,7 @@ try {
       parentPort!.postMessage({ ok: false, code: 'bad_input', message: '설계가 빠른 검사에서 반려됐습니다: ' + fast.reasons.join(' '), markdown: formatReport(fast) });
     } else {
       const d = fast.design;
-      const r = exportHumanoid(d.body, d.plants, d.name, { colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) } });
+      const r = exportHumanoid(d.body, d.plants, d.name, { colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) }, style: d.style });
       const files = r.variants.map((v) => ({ name: v.fileName, bytes: v.glb }));
       parentPort!.postMessage({
         ok: true, files, designJson: serializeDesign(d), markdown: formatReport(fast),

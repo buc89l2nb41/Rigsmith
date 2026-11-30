@@ -1,5 +1,5 @@
 // Rigsmith MCP 서버(stdio). Claude Code가 에이전트가 되어 설계 JSON 초안을 쓰고, 검사기가 판정합니다.
-// 도구: 형식 설명, 검사, 그림, 라이브러리 저장(전체 검사 통과 시 GLB 두 판과 함께), 기록 요약, 사람 개입 기록
+// 도구: 형식 설명, 검사, 그림, 라이브러리 저장(전체 검사 통과 시 GLB 두 판·스프라이트 시트와 함께), 기록 요약, 사람 개입 기록
 // 기록: library/agent-log.jsonl (초안 수, 통과·반려, 반려 이유, 사람이 끼어든 횟수)
 //
 // Claude Code 설정(.mcp.json): { "mcpServers": { "rigsmith": { "command": "node", "args": ["--import", "tsx", "scripts/mcp/server.ts"] } } }
@@ -68,7 +68,7 @@ server.registerTool('rigsmith_check', {
 });
 
 server.registerTool('rigsmith_render', {
-  description: '설계를 클레이 화면으로 그려 PNG로 돌려줍니다. view: front, three-quarter, side, back. mode "weight"와 bone을 주면 그 본의 웨이트를 색으로 보여 줍니다.',
+  description: '설계를 그려 PNG로 돌려줍니다. 스타일은 설계의 style을 따릅니다(도형풍은 GLB와 같은 메시, 이은 방식은 15초 안팎). view: front, three-quarter, side, back. mode "weight"와 bone을 주면 그 본의 웨이트를 색으로 보여 줍니다.',
   inputSchema: { design: designArg, view: z.enum(['front', 'three-quarter', 'side', 'back']).optional(), mode: z.enum(['surface', 'weight']).optional(), bone: z.string().optional() },
 }, async ({ design, view, mode, bone }) => {
   const p = parseDesign(design);
@@ -78,7 +78,7 @@ server.registerTool('rigsmith_render', {
   const v = VIEWS[view ?? 'three-quarter'];
   const h = humanoidHeight(d.body);
   await page.evaluate((s) => (window as any).rigsmithBench.shot(s), {
-    params: d.body, planted: d.plants, colors: colorsOf(d), helpers: d.helpers, mode: mode ?? 'surface', bone, skeleton: false,
+    params: d.body, planted: d.plants, colors: colorsOf(d), helpers: d.helpers, style: d.style, mode: mode ?? 'surface', bone, skeleton: false,
     yaw: v.yaw, pitch: v.pitch, distance: Math.max(2.4, h * 1.9), target: [0, h * 0.52, 0],
   });
   const png = await page.locator('#view').screenshot();
@@ -87,7 +87,7 @@ server.registerTool('rigsmith_render', {
 });
 
 server.registerTool('rigsmith_save', {
-  description: '설계를 전체 검사하고(30~70초, 몸이 크거나 사슬이 많을수록 김), 통과하면 library/<이름>/에 설계 JSON, GLB 두 판(보조 본 있음·없음), 검사 보고서를 저장합니다. 반려되면 저장하지 않습니다.',
+  description: '설계를 전체 검사하고(30~70초, 몸이 크거나 사슬이 많을수록 김), 통과하면 library/<이름>/에 설계 JSON, GLB 두 판(보조 본 있음·없음), 스프라이트 시트(PNG + JSON, 8방향 걷기·숨쉬기), 검사 보고서를 저장합니다. 반려되면 저장하지 않습니다.',
   inputSchema: { design: designArg },
 }, async ({ design }) => {
   const r = checkDesign(design, 'full', { repeat: false });
@@ -98,9 +98,14 @@ server.registerTool('rigsmith_save', {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${d.name}.json`), serializeDesign(d));
   writeFileSync(join(dir, 'report.md'), formatReport(r) + '\n');
-  const ex = r.exported ?? exportHumanoid(d.body, d.plants, d.name, { colors: colorsOf(d) });
+  const ex = r.exported ?? exportHumanoid(d.body, d.plants, d.name, { colors: colorsOf(d), style: d.style });
   for (const v of ex.variants) writeFileSync(join(dir, v.fileName), v.glb);
-  return { content: [{ type: 'text', text: `저장함: library/${d.name}/ (${d.name}.json, ${ex.variants.map((v) => v.fileName).join(', ')}, report.md)\n\n` + formatReport(r) }] };
+  // 스프라이트 시트: GLB와 같은 메시·클립을 8방향 정사영으로(그림 도구와 같은 headless Chrome)
+  const { page } = await getRenderer();
+  const sp = await page.evaluate((s) => (window as any).rigsmithBench.sprites(s), { design: d });
+  writeFileSync(join(dir, `${d.name}_sprites.png`), Buffer.from(sp.png, 'base64'));
+  writeFileSync(join(dir, `${d.name}_sprites.json`), JSON.stringify(sp.meta, null, 2) + '\n');
+  return { content: [{ type: 'text', text: `저장함: library/${d.name}/ (${d.name}.json, ${ex.variants.map((v) => v.fileName).join(', ')}, ${d.name}_sprites.png·json, report.md)\n\n` + formatReport(r) }] };
 });
 
 server.registerTool('rigsmith_note_human', {

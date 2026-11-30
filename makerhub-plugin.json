@@ -2,27 +2,131 @@
   "manifestVersion": 1,
   "id": "rigsmith",
   "name": "Rigsmith",
-  "summary": "사람형 뼈대에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB로 내보냅니다.",
-  "requires": { "node": ">=22.18" },
+  "summary": "사람형 뼈대에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB와 스프라이트 시트로 내보냅니다. 표면은 클레이와 도형풍(조각·이은) 중 고릅니다.",
+  "requires": {
+    "node": ">=22.18"
+  },
   "install": {
-    "check": ["node_modules/@modelcontextprotocol/sdk", "node_modules/tsx", "dist/index.html"],
+    "check": [
+      "node_modules/@modelcontextprotocol/sdk",
+      "node_modules/tsx",
+      "dist/index.html"
+    ],
     "command": "npm install && npm run build"
   },
-  "mcp": { "command": "node --import tsx makerhub/server.ts" },
+  "mcp": {
+    "command": "node --import tsx makerhub/server.ts"
+  },
   "env": [
-    { "name": "CHROME_PATH", "label": "Chrome 실행 파일 경로", "required": false, "secret": false, "note": "render_design이 headless Chrome으로 그림을 그립니다. 기본 경로(C:/Program Files/Google/Chrome/Application/chrome.exe)가 아니면 적습니다." }
+    {
+      "name": "CHROME_PATH",
+      "label": "Chrome 실행 파일 경로",
+      "required": false,
+      "secret": false,
+      "note": "render_design·export_sprites가 headless Chrome으로 그림을 그립니다. 기본 경로(C:/Program Files/Google/Chrome/Application/chrome.exe)가 아니면 적습니다."
+    }
   ],
-  "files": { "inputs": ["json"], "outputs": ["md", "json", "png", "glb"], "outputDir": ".gen/mcp", "import": ["*.glb", "design.json", "render.png"] },
+  "files": {
+    "inputs": [
+      "json"
+    ],
+    "outputs": [
+      "md",
+      "json",
+      "png",
+      "glb"
+    ],
+    "outputDir": ".gen/mcp",
+    "import": [
+      "*.glb",
+      "*_sprites.png",
+      "*_sprites.json",
+      "design.json",
+      "render.png"
+    ]
+  },
   "actions": {
-    "design_schema": { "paid": false, "produces": ["md", "json"], "test": { "arguments": {} } },
-    "check_design": { "paid": false, "produces": ["md", "json"], "test": { "arguments": { "design": { "name": "HubCheck" }, "level": "fast" } } },
-    "render_design": { "paid": false, "produces": ["png"], "test": { "arguments": { "design": { "name": "HubRender" }, "view": "front" } } },
+    "design_schema": {
+      "paid": false,
+      "produces": [
+        "md",
+        "json"
+      ],
+      "test": {
+        "arguments": {}
+      }
+    },
+    "check_design": {
+      "paid": false,
+      "produces": [
+        "md",
+        "json"
+      ],
+      "test": {
+        "arguments": {
+          "design": {
+            "name": "HubCheck"
+          },
+          "level": "fast"
+        }
+      }
+    },
+    "render_design": {
+      "paid": false,
+      "produces": [
+        "png"
+      ],
+      "test": {
+        "arguments": {
+          "design": {
+            "name": "HubRender"
+          },
+          "view": "front"
+        }
+      }
+    },
     "export_glb": {
       "paid": false,
-      "produces": ["glb", "json", "md"],
-      "test": { "arguments": { "design": { "name": "HubExport" } } },
-      "cancelTest": { "arguments": { "design": { "name": "HubCancel" } } }
+      "produces": [
+        "glb",
+        "json",
+        "md"
+      ],
+      "test": {
+        "arguments": {
+          "design": {
+            "name": "HubExport"
+          }
+        }
+      },
+      "cancelTest": {
+        "arguments": {
+          "design": {
+            "name": "HubCancel"
+          }
+        }
+      }
+    },
+    "export_sprites": {
+      "paid": false,
+      "produces": [
+        "png",
+        "json"
+      ],
+      "test": {
+        "arguments": {
+          "design": {
+            "name": "HubSprites",
+            "style": "lowpolyPieces"
+          },
+          "cell": 64,
+          "directions": 4
+        }
+      }
     }
   },
-  "docs": ["README.md", "docs/DESIGN.md"]
+  "docs": [
+    "README.md",
+    "docs/DESIGN.md"
+  ]
 }

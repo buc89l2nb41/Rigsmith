@@ -4,7 +4,8 @@
 //  3. 화면 fps(Chrome, GPU)                              scripts/bench/fps.ts
 //  4. GLB 내보내기 + 다시 읽기 + 결정성                  scripts/export.ts
 //  5. 예시 설계 JSON 빠른 검사                          scripts/design.ts check designs/*.json
-//  6. (Blender가 있으면) GLB 불러오기·IK 타깃 확인       scripts/blender/*.py
+//  6. 스프라이트 시트(도형풍 조각·이은, headless Chrome)  scripts/sprites.ts
+//  7. (Blender가 있으면) GLB 불러오기·IK 타깃 확인       scripts/blender/*.py
 // 각 단계의 종료 코드로 통과·실패를 정합니다. 숫자는 각 보고서에 있고, 여기서는 묶기만 합니다.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -24,10 +25,11 @@ const steps: Step[] = [
   { id: 'fps', name: '화면 fps', ...pair(tsx('scripts/bench/fps.ts')), out: 'fps-log.txt', after: () => copyIf('bench-out/fps.md', 'fps.md') },
   { id: 'export', name: 'GLB 내보내기', ...pair(tsx('scripts/export.ts')), out: 'export.md' },
   ...readdirSync('designs').filter((f) => f.endsWith('.json')).map((f) => ({ id: `design-${f}`, name: `설계 ${f}`, ...pair(tsx('scripts/design.ts', 'check', `designs/${f}`)), out: `design-${f.replace('.json', '')}.md` })),
+  ...(['lowpolyPieces', 'lowpolyJoined'] as const).map((st) => ({ id: `sprites-${st}`, name: `스프라이트 ${st}`, ...pair(tsx('scripts/sprites.ts', 'designs/Planted.json', '--style', st, '--out', `out/sprites-${st}`)), out: `sprites-${st}.txt` })),
 ];
 if (existsSync(BLENDER)) {
   steps.push(
-    { id: 'blender-glb', name: 'Blender 불러오기', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/verify_glb.py', '--', 'out/Humanoid.glb', 'out/Humanoid_noHelpers.glb', 'out/HumanoidPlanted.glb'], out: 'blender-glb.txt', optional: true },
+    { id: 'blender-glb', name: 'Blender 불러오기', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/verify_glb.py', '--', 'out/Humanoid.glb', 'out/Humanoid_noHelpers.glb', 'out/HumanoidPlanted.glb', 'out/PiecesPlanted.glb', 'out/PiecesPlanted_noHelpers.glb', 'out/JoinedPlanted.glb', 'out/JoinedPlanted_noHelpers.glb'], out: 'blender-glb.txt', optional: true },
     { id: 'blender-ik', name: 'Blender IK 타깃', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/check_ik.py', '--', 'out/Humanoid.glb'], out: 'blender-ik.txt', optional: true },
   );
 }

@@ -2,11 +2,12 @@
 import { exportHumanoid } from '../core/export.ts';
 import type { BodyColors, HumanoidParams } from '../core/humanoid.ts';
 import type { PlantSpec } from '../core/planted.ts';
+import type { Style } from '../core/lowpoly.ts';
 
-self.onmessage = (e: MessageEvent<{ params: HumanoidParams; planted: PlantSpec[]; name: string; colors?: BodyColors }>) => {
+self.onmessage = (e: MessageEvent<{ params: HumanoidParams; planted: PlantSpec[]; name: string; colors?: BodyColors; style?: Style }>) => {
   try {
     const t0 = performance.now();
-    const r = exportHumanoid(e.data.params, e.data.planted, e.data.name, { colors: e.data.colors });
+    const r = exportHumanoid(e.data.params, e.data.planted, e.data.name, { colors: e.data.colors, style: e.data.style });
     const files = r.variants.map((v) => ({ name: v.fileName, bytes: v.glb, bones: v.bones }));
     (self as unknown as Worker).postMessage({
       ok: true,

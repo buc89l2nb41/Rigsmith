@@ -1,5 +1,5 @@
 // Rigsmith MakerHub 플러그인: stdio MCP 서버(약속 contract 1). 포트를 열지 않습니다.
-// 도구 4개(모두 무료): design_schema, check_design, render_design, export_glb
+// 도구 5개(모두 무료): design_schema, check_design, render_design, export_glb, export_sprites
 // 규칙: 스키마에 .default()를 쓰지 않습니다(기본값은 코드에서 채움). 표준 출력에는 MCP 메시지만 씁니다(기록은 log()).
 // 무거운 계산은 워커 스레드(tasks.ts)에서 돌리고, 취소하면 스레드를 끊습니다.
 // 그림은 빌드된 화면(dist/)을 headless Chrome이 읽게 하되, 요청을 가로채 파일로 넘겨 포트를 열지 않습니다.
@@ -121,7 +121,7 @@ function getPage() {
 
 server.registerTool('render_design', {
   title: '설계 그림',
-  description: '설계를 클레이 화면으로 그려 render.png(900×900)를 씁니다. 첫 그림은 headless Chrome을 띄우느라 15초 안팎 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
+  description: '설계를 그려 render.png(900×900)를 씁니다. 스타일은 설계의 style(클레이, 도형풍 조각·이은)을 따릅니다. 첫 그림은 headless Chrome을 띄우느라 15초 안팎 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
   inputSchema: renderShape,
 }, (args, extra) => runJob({ tool: 'render_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(renderShape) }, async (job) => {
   const d = parseOrThrow(args.design);
@@ -133,7 +133,7 @@ server.registerTool('render_design', {
   const h = humanoidHeight(d.body);
   const { hexToRgb } = await import('../src/core/design.ts');
   await page.evaluate((s) => (window as unknown as { rigsmithBench: { shot: (x: unknown) => Promise<void> } }).rigsmithBench.shot(s), {
-    params: d.body, planted: d.plants, helpers: d.helpers, mode: args.mode ?? 'surface', bone: args.bone, skeleton: false,
+    params: d.body, planted: d.plants, helpers: d.helpers, style: d.style, mode: args.mode ?? 'surface', bone: args.bone, skeleton: false,
     colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) },
     yaw: v.yaw, pitch: v.pitch, distance: Math.max(2.4, h * 1.9), target: [0, h * 0.52, 0],
   });
@@ -160,6 +160,34 @@ server.registerTool('export_glb', {
   writeFileSync(path.join(job.dir, 'design.json'), r.designJson!);
   job.files.push('design.json');
   await job.progress(1, 1, '끝났습니다');
+  return { files: [...job.files] };
+}));
+
+// ---------- export_sprites ----------
+const spriteShape = {
+  design: designField,
+  cell: z.number().int().min(32).max(512).optional().describe('칸 한 변(픽셀). 기본 128'),
+  directions: z.union([z.literal(4), z.literal(8)]).optional().describe('방향 수. 기본 8'),
+};
+server.registerTool('export_sprites', {
+  title: '스프라이트 시트',
+  description: '설계의 GLB와 같은 메시·걷기·숨쉬기 클립을 여러 방향에서 정사영으로 그려 <이름>_sprites.png(투명 배경)와 칸 정보 <이름>_sprites.json을 씁니다. 스타일은 설계의 style을 따릅니다. 조각 방식은 수 초, 클레이·이은 방식은 메시를 뽑느라 20~30초 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
+  inputSchema: spriteShape,
+}, (args, extra) => runJob({ tool: 'export_sprites', args, extra: extra as unknown as Extra, paid: false, schema: z.object(spriteShape) }, async (job) => {
+  const d = parseOrThrow(args.design);
+  await job.progress(0, 2, '그림 준비 중입니다');
+  const page = await getPage();
+  if (job.signal.aborted) throw new PluginError('cancelled', '취소했습니다.');
+  await job.progress(1, 2, '메시를 만들고 칸마다 그리는 중입니다');
+  const options: Record<string, unknown> = {};
+  if (args.cell) options.cell = args.cell;
+  if (args.directions) options.directions = args.directions;
+  const r = await page.evaluate((s) => (window as unknown as { rigsmithBench: { sprites: (x: unknown) => Promise<{ png: string; meta: unknown }> } }).rigsmithBench.sprites(s), { design: d, options });
+  const png = `${d.name}_sprites.png`, json = `${d.name}_sprites.json`;
+  writeFileSync(path.join(job.dir, png), Buffer.from(r.png, 'base64'));
+  writeFileSync(path.join(job.dir, json), JSON.stringify(r.meta, null, 2) + '\n');
+  job.files.push(png, json);
+  await job.progress(2, 2, '끝났습니다');
   return { files: [...job.files] };
 }));
 

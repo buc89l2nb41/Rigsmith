@@ -1,6 +1,6 @@
 {
   "env": {
-    "date": "2026-11-30T00:46:48.687Z",
+    "date": "2026-11-30T03:16:47.476Z",
     "cpu": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
     "ramGB": 32,
     "os": "Windows_NT 10.0.19045",
@@ -13,70 +13,84 @@
       "id": "core",
       "name": "코어 검사",
       "ok": true,
-      "seconds": 571.0071667000001,
+      "seconds": 589.8424522,
       "file": "core.md"
     },
     {
       "id": "joints",
       "name": "관절 부피",
       "ok": true,
-      "seconds": 16.512184200000018,
+      "seconds": 16.71611360000004,
       "file": "joints.md"
     },
     {
       "id": "fps",
       "name": "화면 fps",
       "ok": true,
-      "seconds": 63.19361699999997,
+      "seconds": 62.43169299999997,
       "file": "fps-log.txt"
     },
     {
       "id": "export",
       "name": "GLB 내보내기",
       "ok": true,
-      "seconds": 95.3107453999999,
+      "seconds": 169.1251866,
       "file": "export.md"
     },
     {
       "id": "design-Basic.json",
       "name": "설계 Basic.json",
       "ok": true,
-      "seconds": 1.8073241999999154,
+      "seconds": 1.9091122000000906,
       "file": "design-Basic.md"
     },
     {
       "id": "design-Planted.json",
       "name": "설계 Planted.json",
       "ok": true,
-      "seconds": 3.1345797999999485,
+      "seconds": 4.7214502000000795,
       "file": "design-Planted.md"
     },
     {
       "id": "design-Stocky.json",
       "name": "설계 Stocky.json",
       "ok": true,
-      "seconds": 1.4812395999999717,
+      "seconds": 3.3179570999999997,
       "file": "design-Stocky.md"
     },
     {
       "id": "design-TallThin.json",
       "name": "설계 TallThin.json",
       "ok": true,
-      "seconds": 2.2111096000000834,
+      "seconds": 4.669198399999994,
       "file": "design-TallThin.md"
+    },
+    {
+      "id": "sprites-lowpolyPieces",
+      "name": "스프라이트 lowpolyPieces",
+      "ok": true,
+      "seconds": 30.446239899999927,
+      "file": "sprites-lowpolyPieces.txt"
+    },
+    {
+      "id": "sprites-lowpolyJoined",
+      "name": "스프라이트 lowpolyJoined",
+      "ok": true,
+      "seconds": 49.2477905,
+      "file": "sprites-lowpolyJoined.txt"
     },
     {
       "id": "blender-glb",
       "name": "Blender 불러오기",
       "ok": true,
-      "seconds": 1.6926925999999511,
+      "seconds": 2.8631996999999973,
       "file": "blender-glb.txt"
     },
     {
       "id": "blender-ik",
       "name": "Blender IK 타깃",
       "ok": true,
-      "seconds": 0.9010348000000231,
+      "seconds": 1.1610596999999834,
       "file": "blender-ik.txt"
     }
   ]

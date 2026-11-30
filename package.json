@@ -14,7 +14,8 @@
     "export": "tsx scripts/export.ts",
     "design": "tsx scripts/design.ts",
     "makerhub": "node --import tsx makerhub/server.ts",
-    "verify": "node --import tsx scripts/verify/run.ts"
+    "verify": "node --import tsx scripts/verify/run.ts",
+    "sprites": "node --import tsx scripts/sprites.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -11,6 +11,8 @@ import { quatRotate } from '../core/math.ts';
 import { type Mesh, extractMesh } from '../core/mesh.ts';
 import { JOINT_TESTS, type JointTest, type SkinData, computeSkinData, jointTestPose, measureJoint } from '../core/skinning.ts';
 import { MeshView } from '../render/meshView.ts';
+import { STYLE_LABEL, type Style, buildPieces } from '../core/lowpoly.ts';
+import { DEFAULT_SPRITE_OPTIONS, type SpriteMeta, type SpriteOptions, renderSpriteSheet } from '../render/sprites.ts';
 import { type Design, defaultDesign, hexToRgb, parseDesign, rgbToHex, serializeDesign } from '../core/design.ts';
 import { type HelperShape, helperOptions, helperTriples, jointPlanes, prepareWeights, weightsAt } from '../core/weights.ts';
 import { type Camera, RaymarchRenderer, type StyleParams, type ViewParams, cameraBasis, screenRay, worldToScreen } from '../render/raymarch.ts';
@@ -46,6 +48,9 @@ let currentParts: Part[] = build.parts;
 // 관절 비교
 const meshView = new MeshView(renderer.gl);
 const cmp = { highlight: true, on: false, test: 'elbow' as JointTest, amount: 1, mesh: null as Mesh | null, sd: null as SkinData | null, dirty: true };
+// 표면 스타일. 클레이는 레이마칭으로, 도형풍은 GLB와 같은 메시를 LBS로 그립니다.
+let surfaceStyle: Style = 'clay';
+const lp = { ready: false, triangles: 0, info: '', worker: null as Worker | null, job: 0, timer: 0 };
 
 const PARAM_LABEL: Record<keyof HumanoidParams, string> = {
   legLength: '다리 길이',
@@ -74,6 +79,7 @@ function rebuild(keepTarget = false) {
   rig = new MotionRig(build.skeleton, planted);
   cmp.dirty = true;
   if (cmp.on) scheduleCompareRebuild();
+  if (surfaceStyle !== 'clay') rebuildLowpoly();
   applyPose();
   if (!keepTarget) cam.target = [0, bodyHeight() * 0.54, 0];
   refreshBoneSelect();
@@ -323,6 +329,110 @@ function setCompare(on: boolean) {
   }
 }
 
+/** 도형풍 미리보기 메시를 다시 만듭니다. 조각 방식은 바로, 이은 방식은 워커에서(슬라이더를 멈춘 뒤 0.4초) 만듭니다. */
+function rebuildLowpoly() {
+  clearTimeout(lp.timer);
+  lp.worker?.terminate();
+  lp.worker = null;
+  if (surfaceStyle === 'lowpolyPieces') {
+    const t0 = performance.now();
+    const pc = buildPieces(build.parts, build.skeleton.bones.map((b) => b.name));
+    meshView.setMesh(pc.flat.mesh, pc.skin, pc.flat.colors);
+    lp.ready = true;
+    lp.triangles = pc.flat.mesh.indices.length / 3;
+    lp.info = `${(performance.now() - t0).toFixed(0)}ms`;
+    updateStyleStats();
+    return;
+  }
+  lp.ready = false;
+  lp.info = '만드는 중…';
+  updateStyleStats();
+  const job = ++lp.job;
+  lp.timer = window.setTimeout(() => {
+    const w = new Worker(new URL('./lowpolyWorker.ts', import.meta.url), { type: 'module' });
+    lp.worker = w;
+    w.onmessage = (e) => {
+      const d = e.data;
+      w.terminate();
+      if (lp.worker === w) lp.worker = null;
+      if (d.id !== lp.job || surfaceStyle === 'clay') return;
+      if (!d.ok) { lp.info = `실패: ${d.error}`; updateStyleStats(); return; }
+      meshView.setMesh({ positions: d.positions, normals: d.normals, indices: d.indices }, { joints: d.joints, weights: d.weights }, d.colors);
+      lp.ready = true;
+      lp.triangles = d.indices.length / 3;
+      lp.info = `${Math.round(d.rawTriangles).toLocaleString()}개에서 줄임 · ${d.seconds.toFixed(1)}s`;
+      updateStyleStats();
+    };
+    w.postMessage({ id: job, params: { ...params }, planted, colors: bodyColors, style: surfaceStyle, helpers: useHelpers });
+  }, 400);
+}
+
+function updateStyleStats() {
+  $('subTitle').textContent = `사람형 · ${STYLE_LABEL[surfaceStyle]}`;
+  $('styleStats').innerHTML = surfaceStyle === 'clay' ? '' :
+    `<dt>삼각형</dt><dd>${lp.ready ? lp.triangles.toLocaleString() : '—'}</dd><dt>정점</dt><dd>${lp.ready ? (lp.triangles * 3).toLocaleString() : '—'}</dd><dt>메시</dt><dd>${lp.info}</dd>`;
+}
+
+function setSurfaceStyle(st: Style) {
+  surfaceStyle = st;
+  document.querySelectorAll<HTMLButtonElement>('#styleSeg button').forEach((b) => b.classList.toggle('on', b.dataset.style === st));
+  if (st === 'clay') { lp.worker?.terminate(); lp.worker = null; lp.ready = false; updateStyleStats(); }
+  else rebuildLowpoly();
+}
+
+/** 지금 설계·스타일의 GLB 메시(웨이트·정점색 포함)를 워커에서 만듭니다. 클레이도 됩니다. */
+function exportMesh(st: Style): Promise<{ mesh: Mesh; skin: SkinData; colors: Float32Array }> {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./lowpolyWorker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (e) => {
+      const d = e.data;
+      w.terminate();
+      if (!d.ok) return reject(new Error(d.error));
+      resolve({ mesh: { positions: d.positions, normals: d.normals, indices: d.indices }, skin: { joints: d.joints, weights: d.weights }, colors: d.colors });
+    };
+    w.postMessage({ id: 0, params: { ...params }, planted, colors: bodyColors, style: st, helpers: useHelpers });
+  });
+}
+
+/** 스프라이트 시트(PNG)와 칸 정보(JSON)를 만듭니다. GLB와 같은 메시·클립을 정사영으로 그립니다. */
+async function makeSprites(opt: SpriteOptions = DEFAULT_SPRITE_OPTIONS): Promise<{ canvas: HTMLCanvasElement; meta: SpriteMeta; seconds: number }> {
+  const t0 = performance.now();
+  const m = await exportMesh(surfaceStyle);
+  const r = renderSpriteSheet(renderer.gl, meshView, { name: currentDesign().name, style: surfaceStyle, skeleton: build.skeleton, plants: planted, height: bodyHeight(), ...m }, opt);
+  // 미리보기 메시를 되돌립니다.
+  if (surfaceStyle !== 'clay') rebuildLowpoly();
+  cmp.dirty = true;
+  if (cmp.on) buildCompareMesh();
+  return { ...r, seconds: (performance.now() - t0) / 1000 };
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function runSprites() {
+  const btn = $<HTMLButtonElement>('spriteBtn');
+  btn.disabled = true;
+  btn.textContent = '그리는 중… (메시 → 방향 8 × 프레임)';
+  try {
+    const r = await makeSprites();
+    const name = currentDesign().name;
+    const png = await new Promise<Blob>((res) => r.canvas.toBlob((b) => res(b!), 'image/png'));
+    download(png, `${name}_sprites.png`);
+    download(new Blob([JSON.stringify(r.meta, null, 2) + '\n'], { type: 'application/json' }), `${name}_sprites.json`);
+    $('spriteStats').innerHTML = `<dt>시트</dt><dd>${r.meta.image.width}×${r.meta.image.height}</dd><dt>칸</dt><dd>${r.meta.cell}px · ${r.meta.rows.length}줄</dd><dt>걸린 시간</dt><dd>${r.seconds.toFixed(1)} s</dd>`;
+  } catch (e) {
+    $('spriteStats').innerHTML = `<dt>실패</dt><dd class="bad">${String(e)}</dd>`;
+  }
+  btn.disabled = false;
+  btn.textContent = '스프라이트 시트 (PNG + JSON)';
+}
+
 function runExport() {
   const btn = $<HTMLButtonElement>('exportBtn');
   btn.disabled = true;
@@ -348,7 +458,7 @@ function runExport() {
       `<dt>부피</dt><dd>${d.volumeL.toFixed(1)} L</dd>` +
       `<dt>걸린 시간</dt><dd>${d.seconds.toFixed(1)} s</dd>`;
   };
-  worker.postMessage({ params: { ...params }, planted, name: currentDesign().name, colors: bodyColors });
+  worker.postMessage({ params: { ...params }, planted, name: currentDesign().name, colors: bodyColors, style: surfaceStyle });
 }
 
 const paramInputs = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
@@ -367,6 +477,7 @@ function currentDesign(): Design {
   d.body = { ...params };
   d.plants = planted.map((p) => ({ ...p }));
   d.helpers = useHelpers;
+  d.style = surfaceStyle;
   d.palette = { skin: rgbToHex(bodyColors.skin), shirt: rgbToHex(bodyColors.shirt), pants: rgbToHex(bodyColors.pants), shoes: rgbToHex(bodyColors.shoes) };
   return d;
 }
@@ -378,6 +489,9 @@ function applyDesign(d: Design) {
   ($('helpers') as HTMLInputElement).checked = useHelpers;
   bodyColors = { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) };
   $('designName').value = d.name;
+  surfaceStyle = d.style;
+  document.querySelectorAll<HTMLButtonElement>('#styleSeg button').forEach((b) => b.classList.toggle('on', b.dataset.style === d.style));
+  if (d.style === 'clay') { lp.ready = false; updateStyleStats(); }
   selectedPlant = -1;
   view.selectedBone = -1;
   syncParamUi();
@@ -439,6 +553,8 @@ function bindDesignUi() {
 function bindUi() {
   bindDesignUi();
   $<HTMLButtonElement>('exportBtn').addEventListener('click', runExport);
+  $<HTMLButtonElement>('spriteBtn').addEventListener('click', runSprites);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#styleSeg button')) b.addEventListener('click', () => setSurfaceStyle(b.dataset.style as Style));
   const ts = $<HTMLSelectElement>('cmpTest');
   ts.innerHTML = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `<option value="${k}">${JOINT_TESTS[k].label} (${JOINT_TESTS[k].maxDeg}°)</option>`).join('');
   ts.addEventListener('change', () => { cmp.test = ts.value as JointTest; if (cmp.on) { updateCompareStats(); focusCompareCamera(); } });
@@ -621,6 +737,11 @@ function frame(now: number) {
     renderer.resize();
     meshView.setPose(solvePose(build.skeleton, jointTestPose(build.skeleton, cmp.test, cmp.amount)).skin);
     meshView.renderSplit(cam, canvas.width, canvas.height, cmp.highlight ? build.skeleton.bones.findIndex((b) => b.name === JOINT_TESTS[cmp.test].bone) : -1, panelInset());
+  } else if (surfaceStyle !== 'clay' && lp.ready) {
+    applyPose();
+    renderer.resize();
+    meshView.setPose(posed!.skin);
+    meshView.renderSingle(cam, canvas.width, canvas.height, view.mode === 'weight' ? view.selectedBone : -1);
   } else {
     applyPose();
     renderer.render(cam, style, view);
@@ -685,7 +806,7 @@ async function runCase(c: BenchCase): Promise<BenchResult> {
 }
 
 /** 장면 확인용: 사람형을 정해진 카메라·보기로 그립니다. */
-export interface ShotCase { colors?: BodyColors; height?: number; helpers?: boolean; compare?: JointTest; compareAmount?: number; motion?: MotionMode; time?: number; armsDown?: number; planted?: PlantSpec[]; params?: Partial<HumanoidParams>; mode?: ViewParams['mode']; bone?: string; skeleton?: boolean; yaw?: number; pitch?: number; distance?: number; target?: Vec3 }
+export interface ShotCase { style?: Style; colors?: BodyColors; height?: number; helpers?: boolean; compare?: JointTest; compareAmount?: number; motion?: MotionMode; time?: number; armsDown?: number; planted?: PlantSpec[]; params?: Partial<HumanoidParams>; mode?: ViewParams['mode']; bone?: string; skeleton?: boolean; yaw?: number; pitch?: number; distance?: number; target?: Vec3 }
 
 declare global {
   interface Window {
@@ -695,6 +816,7 @@ declare global {
       run: (cases: BenchCase[]) => Promise<BenchResult[]>;
       pose: (c: BenchCase, yaw: number) => Promise<void>;
       shot: (s: ShotCase) => Promise<void>;
+      sprites: (s: { design: Design; options?: Partial<SpriteOptions> }) => Promise<{ png: string; meta: SpriteMeta; seconds: number }>;
     };
   }
 }
@@ -749,9 +871,27 @@ window.rigsmithBench = {
       return;
     }
     if (cmp.on) setCompare(false);
+    if (s.style && s.style !== 'clay') {
+      surfaceStyle = s.style;
+      rebuildLowpoly();
+      for (let i = 0; i < 600 && !lp.ready; i++) await new Promise((r) => setTimeout(r, 100));
+      applyPose();
+      renderer.resize();
+      meshView.setPose(posed!.skin);
+      meshView.renderSingle(cam, canvas.width, canvas.height, view.mode === 'weight' ? view.selectedBone : -1);
+      surfaceStyle = 'clay';
+      await raf();
+      return;
+    }
     applyPose();
     renderer.render(cam, style, view);
     await raf();
+  },
+  sprites: async (s) => {
+    benchRunning = true;
+    applyDesign(s.design);
+    const r = await makeSprites({ ...DEFAULT_SPRITE_OPTIONS, ...(s.options ?? {}) });
+    return { png: r.canvas.toDataURL('image/png').split(',')[1], meta: r.meta, seconds: r.seconds };
   },
 };
 

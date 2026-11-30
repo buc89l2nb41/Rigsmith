@@ -1,4 +1,5 @@
 // 내보내기 + 검사. 기본 사람형과 심은 본 예시를 out/에 GLB 두 판(보조 본 있음·없음)씩 냅니다.
+// 클레이 3가지 + 도형풍(조각·이은) 2가지 체형. 문제가 하나라도 있으면 종료 코드 1입니다.
 // 검사: GLB를 다시 읽어 웨이트 합·본 번호·클립 수를 보고, 같은 입력으로 두 번 내보내 해시를 비교합니다.
 // 메시 손가락 틈: 이웃 손가락 가운데를 잇는 선분이 메시 표면을 몇 번 지나는지 셉니다(2번 이상이면 틈이 있음).
 import { createHash } from 'node:crypto';
@@ -11,13 +12,19 @@ import { DEFAULT_HUMANOID, FINGERS, type HumanoidParams, buildHumanoid } from '.
 import { type Vec3, v3 } from '../src/core/math.ts';
 import type { Mesh } from '../src/core/mesh.ts';
 import type { PlantSpec } from '../src/core/planted.ts';
+import type { Style } from '../src/core/lowpoly.ts';
 
 const OUT = join(process.cwd(), 'out');
-const CASES: { name: string; params: Partial<HumanoidParams>; planted: PlantSpec[] }[] = [
+const CASES: { name: string; params: Partial<HumanoidParams>; planted: PlantSpec[]; style?: Style }[] = [
   { name: 'Humanoid', params: {}, planted: [] },
   { name: 'HumanoidPlanted', params: {}, planted: EXAMPLE_PLANTS },
   { name: 'Stocky', params: EXAMPLE_BODIES[1].params, planted: [] },
-]
+  { name: 'PiecesPlanted', params: {}, planted: EXAMPLE_PLANTS, style: 'lowpolyPieces' },
+  { name: 'PiecesStocky', params: EXAMPLE_BODIES[1].params, planted: [], style: 'lowpolyPieces' },
+  { name: 'JoinedPlanted', params: {}, planted: EXAMPLE_PLANTS, style: 'lowpolyJoined' },
+  { name: 'JoinedStocky', params: EXAMPLE_BODIES[1].params, planted: [], style: 'lowpolyJoined' },
+];
+let failed = 0;
 
 function segmentCrossings(mesh: Mesh, a: Vec3, b: Vec3): number {
   const P = mesh.positions, I = mesh.indices;
@@ -83,8 +90,8 @@ lines.push('|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
 const meshLines: string[] = [];
 for (const c of CASES) {
   const p = { ...DEFAULT_HUMANOID, ...c.params };
-  const r1 = exportHumanoid(p, c.planted, c.name);
-  const r2 = exportHumanoid(p, c.planted, c.name);
+  const r1 = exportHumanoid(p, c.planted, c.name, { style: c.style });
+  const r2 = exportHumanoid(p, c.planted, c.name, { style: c.style });
   // 메시 손가락 틈
   const sk = buildHumanoid(p, c.planted).skeleton;
   const byName = new Map(sk.bones.map((b) => [b.name, b]));
@@ -94,20 +101,26 @@ for (const c of CASES) {
     pairs++;
     if (segmentCrossings(r1.mesh, mid(`${side}${FINGERS[i]}${ph}`), mid(`${side}${FINGERS[i + 1]}${ph}`)) < 2) fused++;
   }
-  meshLines.push(`| ${c.name} | ${(r1.cell * 1000).toFixed(1)}mm | ${r1.rawTriangles.toLocaleString()} | ${(r1.mesh.indices.length / 3).toLocaleString()} | ${r1.components} | ${(r1.volumeM3 * 1000).toFixed(1)}L | ${pairs - fused}/${pairs} | ${Object.entries(r1.timings).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(', ')} |`);
+  // 조각 방식은 부품마다 떨어진 조각이 정상입니다.
+  if (fused || (c.style !== 'lowpolyPieces' && r1.components !== 1)) failed++;
+  meshLines.push(`| ${c.name} | ${r1.style} | ${(r1.cell * 1000).toFixed(1)}mm | ${r1.rawTriangles.toLocaleString()} | ${(r1.mesh.indices.length / 3).toLocaleString()} | ${r1.components} | ${(r1.volumeM3 * 1000).toFixed(1)}L | ${pairs - fused}/${pairs} | ${Object.entries(r1.timings).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(', ')} |`);
   for (let v = 0; v < r1.variants.length; v++) {
     const a = r1.variants[v], b = r2.variants[v];
     writeFileSync(join(OUT, a.fileName), a.glb);
     const ha = createHash('sha256').update(a.glb).digest('hex').slice(0, 16);
     const hb = createHash('sha256').update(b.glb).digest('hex').slice(0, 16);
     const ver = verifyGlb(a.glb);
+    if (ver.badSum || ver.zero || ver.badJoint || ha !== hb) failed++;
     lines.push(`| ${c.name} | ${a.helpers ? '보조 본 있음' : '보조 본 없음'} | ${a.fileName} | ${(a.glb.length / 1024).toFixed(0)}KB | ${ver.joints} | ${ver.vertices.toLocaleString()} | ${ver.triangles.toLocaleString()} | ${ver.badSum} | ${ver.zero} | ${ver.badJoint} | ${ver.animations} | ${ha}${ha === hb ? ' (같음)' : ` / ${hb} (다름!)`} |`);
   }
 }
 lines.push('\n## 메시\n');
-lines.push('| 설계 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |');
-lines.push('|---|---:|---:|---:|---:|---:|---:|---|');
+lines.push('| 설계 | 스타일 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |');
+lines.push('|---|---|---:|---:|---:|---:|---:|---:|---|');
 lines.push(...meshLines);
+lines.push('', '조각 방식은 부품마다 따로 떨어진 조각이라 덩어리가 여럿이고, 부피는 겹친 조각 부피의 합입니다. "뽑은 삼각형"은 만든 그대로의 수입니다.');
+lines.push('', failed ? `**문제 ${failed}건**` : '문제 없음');
 const text = lines.join('\n');
 writeFileSync(join(OUT, 'export-report.md'), text + '\n');
 console.log(text);
+process.exit(failed ? 1 : 0);

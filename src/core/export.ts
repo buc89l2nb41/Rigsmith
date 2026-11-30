@@ -1,4 +1,5 @@
 // 내보내기: 설계(사람형 매개변수 + 심은 본) → 메시 → 면 줄이기 → 웨이트·색 → 클립 굽기 → GLB.
+// 표면 스타일(클레이, 도형풍 조각·이은)마다 메시·웨이트를 만드는 곳만 다르고, 뼈대·클립·extras는 같습니다.
 // 보조 본 있는 판과 없는 판을 같은 메시로 함께 만듭니다.
 import { FINGERS } from './humanoid.ts';
 import { type BodyColors, type HumanoidParams, buildHumanoid, humanoidHeight } from './humanoid.ts';
@@ -15,12 +16,15 @@ import { parentIndices, solvePose } from './pose.ts';
 import type { Skeleton } from './skeleton.ts';
 import { type SkinData, computeSkinData } from './skinning.ts';
 import { colorAt, helperTriples, prepareWeights, weightsAt } from './weights.ts';
+import { type Style, buildJoinedShared, buildPieces, flatten, joinedSkin, weldFlat } from './lowpoly.ts';
 
 export interface ExportOptions {
   targetTriangles?: number;
   /** 몸 색(설계 JSON palette) */
   colors?: BodyColors;
   clipFps?: number;
+  /** 표면 스타일(기본 클레이) */
+  style?: Style;
 }
 
 export interface ExportVariant {
@@ -32,7 +36,10 @@ export interface ExportVariant {
 }
 
 export interface ExportResult {
+  style: Style;
   mesh: Mesh;
+  /** 정점색(선형 rgb) */
+  colors: Float32Array;
   rawTriangles: number;
   cell: number;
   components: number;
@@ -96,36 +103,69 @@ const isHandBone = (n: string) => /(Hand|Proximal|Intermediate|Distal)$/.test(n)
 export function exportHumanoid(params: HumanoidParams, planted: PlantSpec[], baseName: string, opt: ExportOptions = {}): ExportResult {
   const timings: Record<string, number> = {};
   const tick = (() => { let last = performance.now(); return (k: string) => { const n = performance.now(); timings[k] = (n - last) / 1000; last = n; }; })();
+  const style: Style = opt.style ?? 'clay';
   const withH = buildHumanoid(params, planted, true, opt.colors);
   const noH = buildHumanoid(params, planted, false, opt.colors);
   const pps = prepareParts(withH.parts);
+  const namesH = withH.skeleton.bones.map((b) => b.name);
   // 격자: 손 격자 2칸(손가락 분리 검사가 요구하는 최소 틈)과 같게 둡니다.
   const cell = 2 * handCellSize(params.fingerThickness);
-  const raw = extractMesh(pps, { cell });
-  tick('mesh');
-  // 손·손가락 정점은 덜 줄입니다.
-  const namesH = withH.skeleton.bones.map((b) => b.name);
-  const wRaw = prepareWeights(pps, namesH, withH.skeleton);
-  const nRaw = raw.positions.length / 3;
-  const importance = new Float32Array(nRaw).fill(1);
-  const scratch = new Float64Array(pps.length);
-  for (let i = 0; i < nRaw; i++) {
-    const vw = weightsAt(wRaw, [raw.positions[i * 3], raw.positions[i * 3 + 1], raw.positions[i * 3 + 2]], scratch);
-    if (vw.ownerBone >= 0 && isHandBone(namesH[vw.ownerBone])) importance[i] = 8;
+  let mesh: Mesh;
+  let colors: Float32Array;
+  let rawTriangles: number;
+  let skinFor: (b: typeof withH) => SkinData;
+  let solid: Mesh; // 덩어리 수·부피를 잴 공유 정점 메시
+  if (style === 'clay') {
+    const raw = extractMesh(pps, { cell });
+    rawTriangles = raw.indices.length / 3;
+    tick('mesh');
+    // 손·손가락 정점은 덜 줄입니다.
+    const wRaw = prepareWeights(pps, namesH, withH.skeleton);
+    const nRaw = raw.positions.length / 3;
+    const importance = new Float32Array(nRaw).fill(1);
+    const scratch = new Float64Array(pps.length);
+    for (let i = 0; i < nRaw; i++) {
+      const vw = weightsAt(wRaw, [raw.positions[i * 3], raw.positions[i * 3 + 1], raw.positions[i * 3 + 2]], scratch);
+      if (vw.ownerBone >= 0 && isHandBone(namesH[vw.ownerBone])) importance[i] = 8;
+    }
+    const m = decimate(raw, { targetTriangles: opt.targetTriangles ?? 40000, importance });
+    tick('decimate');
+    const nV = m.positions.length / 3;
+    colors = new Float32Array(nV * 3);
+    for (let i = 0; i < nV; i++) colors.set(colorAt(pps, [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]]), i * 3);
+    tick('colors');
+    mesh = m;
+    solid = m;
+    skinFor = (b) => computeSkinData(m, prepareWeights(pps, b.skeleton.bones.map((x) => x.name), b.skeleton), b.helpers ? helperTriples(b.skeleton) : []);
+  } else if (style === 'lowpolyPieces') {
+    // 조각 방식: 같은 부품 목록이라 메시는 한 번만 만들고, 본 번호만 판마다 다시 맞춥니다.
+    const pc = buildPieces(withH.parts, namesH);
+    rawTriangles = pc.flat.mesh.indices.length / 3;
+    tick('mesh');
+    mesh = pc.flat.mesh;
+    colors = pc.flat.colors;
+    solid = weldFlat(mesh);
+    skinFor = (b) => buildPieces(b.parts, b.skeleton.bones.map((x) => x.name)).skin;
+  } else {
+    const wH = prepareWeights(pps, namesH, withH.skeleton);
+    const j = buildJoinedShared(pps, wH, namesH, params.fingerThickness, { targetTriangles: opt.targetTriangles });
+    rawTriangles = j.rawTriangles;
+    tick('meshAndDecimate');
+    const flat = flatten(j.shared, pps);
+    tick('colors');
+    mesh = flat.mesh;
+    colors = flat.colors;
+    solid = j.shared;
+    skinFor = (b) => joinedSkin(j.shared, flat, prepareWeights(pps, b.skeleton.bones.map((x) => x.name), b.skeleton), b.helpers ? helperTriples(b.skeleton) : []);
   }
-  const mesh = decimate(raw, { targetTriangles: opt.targetTriangles ?? 40000, importance });
-  tick('decimate');
-  const nV = mesh.positions.length / 3;
-  const colors = new Float32Array(nV * 3);
-  for (let i = 0; i < nV; i++) colors.set(colorAt(pps, [mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]]), i * 3);
-  tick('colors');
-  const volumeM3 = meshVolume(mesh.positions, mesh.indices);
+  // 조각 방식은 부품끼리 겹치므로 부피는 조각 부피의 합(겹친 만큼 큼)입니다.
+  const volumeM3 = meshVolume(solid.positions, solid.indices);
   const fps = opt.clipFps ?? 30;
 
   const variants: ExportVariant[] = [];
   for (const b of [withH, noH]) {
     const names = b.skeleton.bones.map((x) => x.name);
-    const skin = computeSkinData(mesh, prepareWeights(pps, names, b.skeleton), b.helpers ? helperTriples(b.skeleton) : []);
+    const skin = skinFor(b);
     const clips = CLIPS.map((c) => bakeClip(b.skeleton, planted, humanoidHeight(params), c.mode, c.period, fps, c.name));
     const nodeExtras = b.skeleton.bones.map((bn) => {
       if (bn.drive) return { rigsmith: { drive: { source: bn.drive.source, factor: bn.drive.factor } } };
@@ -145,7 +185,7 @@ export function exportHumanoid(params: HumanoidParams, planted: PlantSpec[], bas
         rigsmith: {
           version: 1,
           template: 'humanoid',
-          style: 'clay',
+          style,
           units: 'm',
           up: '+Y',
           forward: '+Z',
@@ -168,5 +208,5 @@ export function exportHumanoid(params: HumanoidParams, planted: PlantSpec[], bas
     variants.push({ helpers: b.helpers, fileName: `${baseName}${b.helpers ? '' : '_noHelpers'}.glb`, glb, bones: names.length, skin });
     tick(b.helpers ? 'variantHelpers' : 'variantNoHelpers');
   }
-  return { mesh, rawTriangles: raw.indices.length / 3, cell, components: countComponents(mesh), volumeM3, timings, variants };
+  return { style, mesh, colors, rawTriangles, cell, components: countComponents(solid), volumeM3, timings, variants };
 }

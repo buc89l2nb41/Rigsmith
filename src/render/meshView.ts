@@ -1,4 +1,6 @@
-// 스키닝 메시 그리기(관절 비교 화면). 같은 캔버스를 좌우로 나눠 LBS와 DQS를 나란히 그립니다.
+// 스키닝 메시 그리기.
+//  - 관절 비교 화면: 같은 캔버스를 좌우로 나눠 LBS와 DQS를 나란히 그립니다.
+//  - 도형풍 미리보기: 정점색 + 면 법선(평면 셰이딩) 메시를 LBS로 한 화면에 그립니다. GLB와 같은 메시·웨이트입니다.
 // 카메라 식은 레이마칭 화면과 같습니다(src/render/raymarch.ts cameraBasis).
 import type { Mesh } from '../core/mesh.ts';
 import type { RigidXf } from '../core/pose.ts';
@@ -12,6 +14,7 @@ in vec3 aPos;
 in vec3 aNor;
 in uvec4 aJoint;
 in vec4 aW;
+in vec3 aCol;
 uniform vec4 uBones[${MAX_BONES * 2}]; // 본마다 회전 q, 이동 t
 uniform int uDQS;
 uniform vec3 uCamPos;
@@ -19,8 +22,11 @@ uniform mat3 uCamRot;
 uniform float uFocal;
 uniform vec2 uRes;
 uniform int uSel;
+uniform float uOrtho; // 0이면 원근, 아니면 정사영 화면 반높이(m)
 out vec3 vNor;
 out float vSel;
+out vec3 vCol;
+out vec3 vWorld;
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 void main() {
@@ -59,8 +65,14 @@ void main() {
   }
   vNor = normalize(n);
   vSel = sel;
+  vCol = aCol;
+  vWorld = p;
   vec3 c = transpose(uCamRot) * (p - uCamPos);
   float near = 0.05, far = 40.0;
+  if (uOrtho > 0.0) {
+    gl_Position = vec4(c.x / (uOrtho * uRes.x / uRes.y), c.y / uOrtho, (c.z - near) / (far - near) * 2.0 - 1.0, 1.0);
+    return;
+  }
   gl_Position = vec4(c.x * uFocal * 2.0 * uRes.y / uRes.x, c.y * uFocal * 2.0, (c.z * (far + near) - 2.0 * far * near) / (far - near), c.z);
 }
 `;
@@ -69,10 +81,23 @@ const FS = /* glsl */ `#version 300 es
 precision highp float;
 in vec3 vNor;
 in float vSel;
+in vec3 vCol;
+in vec3 vWorld;
 uniform vec3 uColor;
+uniform int uUseCol;
 out vec4 outColor;
 void main() {
   vec3 n = normalize(vNor) * (gl_FrontFacing ? 1.0 : -1.0);
+  if (uUseCol == 1) {
+    // 도형풍: 면 단색. 해 + 하늘·땅 반사광(위는 푸르게, 아래는 따뜻하게)
+    vec3 L = normalize(vec3(0.5, 0.85, 0.45));
+    float diff = max(dot(n, L), 0.0);
+    vec3 amb = mix(vec3(0.32, 0.27, 0.24), vec3(0.42, 0.46, 0.55), n.y * 0.5 + 0.5);
+    vec3 base = mix(vCol, vec3(0.95, 0.55, 0.2), clamp(vSel, 0.0, 1.0) * 0.8);
+    vec3 col = base * (amb + vec3(1.0, 0.96, 0.9) * diff * 0.85);
+    outColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+    return;
+  }
   vec3 L = normalize(vec3(0.55, 0.9, 0.35));
   float diff = clamp((dot(n, L) + 0.3) / 1.3, 0.0, 1.0);
   vec3 base = mix(uColor, vec3(0.95, 0.55, 0.2), clamp(vSel, 0.0, 1.0) * 0.8);
@@ -87,6 +112,8 @@ export class MeshView {
   private count = 0;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private bones = new Float32Array(MAX_BONES * 8);
+  private buffers: WebGLBuffer[] = [];
+  private hasColors = false;
 
   constructor(private gl: WebGL2RenderingContext) {
     const mk = (type: number, src: string) => {
@@ -102,15 +129,20 @@ export class MeshView {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link');
     this.prog = p;
-    for (const n of ['uBones', 'uDQS', 'uCamPos', 'uCamRot', 'uFocal', 'uRes', 'uColor', 'uSel']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uBones', 'uDQS', 'uCamPos', 'uCamRot', 'uFocal', 'uRes', 'uColor', 'uSel', 'uUseCol', 'uOrtho']) this.loc[n] = gl.getUniformLocation(p, n);
     this.vao = gl.createVertexArray()!;
   }
 
-  setMesh(mesh: Mesh, sd: SkinData) {
+  /** colors를 주면 정점색으로 그립니다(도형풍). 없으면 한 색(관절 비교). */
+  setMesh(mesh: Mesh, sd: SkinData, colors?: Float32Array) {
     const gl = this.gl;
+    for (const b of this.buffers) gl.deleteBuffer(b);
+    this.buffers = [];
+    this.hasColors = !!colors;
     gl.bindVertexArray(this.vao);
     const buf = (data: ArrayBufferView, name: string, size: number, type: number, integer = false) => {
-      const b = gl.createBuffer();
+      const b = gl.createBuffer()!;
+      this.buffers.push(b);
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       const l = gl.getAttribLocation(this.prog, name);
@@ -122,7 +154,9 @@ export class MeshView {
     buf(mesh.normals, 'aNor', 3, gl.FLOAT);
     buf(sd.joints, 'aJoint', 4, gl.UNSIGNED_SHORT, true);
     buf(sd.weights, 'aW', 4, gl.FLOAT);
-    const ib = gl.createBuffer();
+    buf(colors ?? new Float32Array(mesh.positions.length).fill(0.7), 'aCol', 3, gl.FLOAT);
+    const ib = gl.createBuffer()!;
+    this.buffers.push(ib);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
     this.count = mesh.indices.length;
@@ -163,9 +197,36 @@ export class MeshView {
       gl.uniform2f(this.loc.uRes, half, h);
       gl.uniform1i(this.loc.uDQS, side);
       gl.uniform3f(this.loc.uColor, 0.78, 0.66, 0.6);
+      gl.uniform1i(this.loc.uUseCol, 0);
+      gl.uniform1f(this.loc.uOrtho, 0);
       gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
     }
     gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(null);
+  }
+
+  /** 한 화면에 LBS로 그립니다(도형풍 미리보기). selBone 웨이트를 주황으로 칠합니다. */
+  renderSingle(cam: Camera, w: number, h: number, selBone: number, opt: { ortho?: number; clear?: [number, number, number, number] } = {}) {
+    const gl = this.gl;
+    gl.useProgram(this.prog);
+    gl.bindVertexArray(this.vao);
+    gl.enable(gl.DEPTH_TEST);
+    const b = cameraBasis(cam);
+    gl.uniform4fv(this.loc.uBones, this.bones);
+    gl.uniform3fv(this.loc.uCamPos, b.pos);
+    gl.uniformMatrix3fv(this.loc.uCamRot, false, [...b.right, ...b.up, ...b.fwd]);
+    gl.uniform1f(this.loc.uFocal, b.focal);
+    gl.uniform1i(this.loc.uSel, selBone);
+    gl.uniform2f(this.loc.uRes, w, h);
+    gl.uniform1i(this.loc.uDQS, 0);
+    gl.uniform1i(this.loc.uUseCol, this.hasColors ? 1 : 0);
+    gl.uniform3f(this.loc.uColor, 0.78, 0.66, 0.6);
+    gl.uniform1f(this.loc.uOrtho, opt.ortho ?? 0);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(...(opt.clear ?? [0.2, 0.21, 0.24, 1]));
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
   }
