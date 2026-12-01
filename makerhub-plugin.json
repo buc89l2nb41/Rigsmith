@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "rigsmith",
   "name": "Rigsmith",
-  "summary": "사람형 뼈대에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB와 스프라이트 시트로 내보냅니다. 표면은 클레이와 도형풍(조각·이은) 중 고릅니다.",
+  "summary": "뼈대 틀(사람형·뱀·문어·거미·물고기·가지)에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB와 스프라이트 시트로 내보냅니다. 사진(로컬 TRELLIS)이나 생성 GLB를 사람형으로 리깅할 수도 있습니다.",
   "requires": {
     "node": ">=22.18"
   },
@@ -24,11 +24,23 @@
       "required": false,
       "secret": false,
       "note": "render_design·export_sprites가 headless Chrome으로 그림을 그립니다. 기본 경로(C:/Program Files/Google/Chrome/Application/chrome.exe)가 아니면 적습니다."
+    },
+    {
+      "name": "TRELLIS_ROOT",
+      "label": "TRELLIS.2 설치 폴더",
+      "required": false,
+      "secret": false,
+      "note": "photo_to_design이 이 PC의 TRELLIS.2(Windows 8GB 포팅 설치본)를 켭니다. 기본 D:\\TRELLIS2-stableprojectorz."
     }
   ],
   "files": {
     "inputs": [
-      "json"
+      "json",
+      "glb",
+      "png",
+      "jpg",
+      "jpeg",
+      "webp"
     ],
     "outputs": [
       "md",
@@ -42,7 +54,11 @@
       "*_sprites.png",
       "*_sprites.json",
       "design.json",
-      "render.png"
+      "render.png",
+      "guide.md",
+      "prompt.json",
+      "*_source.glb",
+      "*.json"
     ]
   },
   "actions": {
@@ -122,6 +138,56 @@
           "cell": 64,
           "directions": 4
         }
+      }
+    },
+    "generation_guide": {
+      "paid": false,
+      "produces": [
+        "md",
+        "json",
+        "png"
+      ],
+      "test": {
+        "arguments": {
+          "design": {
+            "name": "HubGuide"
+          }
+        }
+      }
+    },
+    "import_mesh": {
+      "paid": false,
+      "produces": [
+        "glb",
+        "json",
+        "md"
+      ],
+      "test": {
+        "arguments": {
+          "glb_path": "bench-out/trellis/photo_trellis.glb",
+          "name": "HubImport"
+        },
+        "requiresFiles": [
+          "bench-out/trellis/photo_trellis.glb"
+        ]
+      }
+    },
+    "photo_to_design": {
+      "paid": false,
+      "produces": [
+        "png",
+        "glb",
+        "json",
+        "md"
+      ],
+      "cancelTest": {
+        "arguments": {
+          "image_path": "bench-out/photo/ref.jpg",
+          "name": "HubPhotoCancel"
+        },
+        "requiresFiles": [
+          "bench-out/photo/ref.jpg"
+        ]
       }
     }
   },

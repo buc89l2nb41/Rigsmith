@@ -3,12 +3,22 @@ import type { Colors, PartEdit, Params, TemplateId } from '../core/creature.ts';
 import { exportCreature } from '../core/export.ts';
 import type { Style } from '../core/lowpoly.ts';
 import type { PlantSpec } from '../core/planted.ts';
+import { readStaticGlb } from '../core/glb.ts';
+import { computeNormals } from '../core/mesh.ts';
 
-self.onmessage = (e: MessageEvent<{ template: TemplateId; params: Params; planted: PlantSpec[]; parts?: PartEdit[]; name: string; colors: Colors; style?: Style }>) => {
+/** 원본 메시 바이트(style generated) → 내보내기 입력 */
+function sourceFrom(bytes: Uint8Array | undefined, foldFingers = true) {
+  if (!bytes) return undefined;
+  const s = readStaticGlb(bytes);
+  return { mesh: { positions: s.positions, indices: s.indices, normals: computeNormals(s.positions, s.indices) }, colors: s.colors, foldFingers };
+}
+
+
+self.onmessage = (e: MessageEvent<{ template: TemplateId; params: Params; planted: PlantSpec[]; parts?: PartEdit[]; sourceBytes?: Uint8Array; foldFingers?: boolean; name: string; colors: Colors; style?: Style }>) => {
   try {
     const t0 = performance.now();
     const d = e.data;
-    const r = exportCreature({ template: d.template, params: d.params, plants: d.planted, colors: d.colors, style: d.style, parts: d.parts }, d.name);
+    const r = exportCreature({ template: d.template, params: d.params, plants: d.planted, colors: d.colors, style: d.style, parts: d.parts, source: sourceFrom(d.sourceBytes, d.foldFingers) }, d.name);
     const files = r.variants.map((v) => ({ name: v.fileName, bytes: v.glb, bones: v.bones }));
     (self as unknown as Worker).postMessage({
       ok: true,

@@ -18,6 +18,7 @@
       <button data-style="clay" class="on">클레이</button>
       <button data-style="lowpolyPieces">도형풍 조각</button>
       <button data-style="lowpolyJoined">도형풍 이은</button>
+      <button data-style="generated" id="genStyleBtn" hidden>생성 메시</button>
     </div>
     <dl id="styleStats" class="mini"></dl>
     <div class="seg" id="mode">
@@ -53,7 +54,17 @@
       <button id="designLoad">불러오기</button>
       <button id="designCheck">검사</button>
     </div>
-    <input id="designFile" type="file" accept=".json,application/json" hidden />
+    <input id="designFile" type="file" accept=".json,application/json,.glb" multiple hidden />
+    <p class="hint">생성 메시 설계는 설계 JSON과 원본 메시 GLB(_source.glb)를 함께 고릅니다.</p>
+    <h2>생성 메시 (이미지 → 3D)</h2>
+    <button id="guideBtn" class="wide">생성 요청 문장 만들기 (지금 설계 기준)</button>
+    <p class="hint">이미지 생성기·3D 생성(TRELLIS, 유료 3D 생성 서비스 등)에 넣을 영어 요청 문장, 피할 것, 주의사항을 지금 설계(틀·비율·색·심은 사슬)에서 씁니다. 기준 그림은 명령줄 npm run gen-guide가 함께 만듭니다.</p>
+    <textarea id="guideText" rows="8" readonly hidden></textarea>
+    <button id="genImport" class="wide">생성 GLB 가져오기 (사람형으로 리깅)</button>
+    <input id="genFile" type="file" accept=".glb,model/gltf-binary" hidden />
+    <p class="hint">이미지 → 3D 생성 모델(예: TRELLIS)이 만든 GLB를 꽉 찬 한 겹으로 다시 뽑고, 팔 길이를 맞춘 뒤 도형 몸의 웨이트를 옮깁니다. 붙은 네 손가락은 손으로 묶습니다. 사진에서 바로 만들려면 명령줄 npm run photo-to-design을 씁니다.</p>
+    <dl id="genStats" class="mini"></dl>
+    <button id="genDownload" class="wide" hidden>원본 메시 GLB 내려받기 (설계와 함께 보관)</button>
     <dl id="checkStats" class="mini"></dl>
     <h2>내보내기</h2>
     <button id="exportBtn" class="wide">GLB 내보내기</button>

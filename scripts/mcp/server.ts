@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { checkDesign, formatReport } from '../../src/core/checks/index.ts';
 import { defaultDesign, designFraming, designInput, designSchemaText, parseDesign, serializeDesign } from '../../src/core/design.ts';
 import { exportCreature } from '../../src/core/export.ts';
+import { generationGuide } from '../../src/core/genPrompt.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const LIB = join(ROOT, 'library');
@@ -105,6 +106,25 @@ server.registerTool('rigsmith_save', {
   writeFileSync(join(dir, `${d.name}_sprites.png`), Buffer.from(sp.png, 'base64'));
   writeFileSync(join(dir, `${d.name}_sprites.json`), JSON.stringify(sp.meta, null, 2) + '\n');
   return { content: [{ type: 'text', text: `저장함: library/${d.name}/ (${d.name}.json, ${ex.variants.map((v) => v.fileName).join(', ')}, ${d.name}_sprites.png·json, report.md)\n\n` + formatReport(r) }] };
+});
+
+server.registerTool('rigsmith_generation_guide', {
+  description: '설계를 바탕으로 이미지 생성(사진 만들기)과 3D 생성(이미지 → 메시, 예: TRELLIS나 유료 3D 생성 서비스)에 넣을 영어 요청 문장, 피할 것, 주의사항, 권장 설정을 돌려줍니다. 기준 그림(클레이 정면·옆면)도 함께 돌려줍니다. 생성 AI는 부르지 않습니다.',
+  inputSchema: { design: designArg },
+}, async ({ design }) => {
+  const p = parseDesign(design);
+  if (!p.design) return { content: [{ type: 'text', text: '설계 형식이 틀렸습니다:\n' + p.errors.map((x) => `- ${x}`).join('\n') }], isError: true };
+  const d = { ...p.design, style: 'clay' as const };
+  const g = generationGuide(d);
+  const { page } = await getRenderer();
+  const f = designFraming(d);
+  const images: { type: 'image'; data: string; mimeType: string }[] = [];
+  for (const yaw of [0, -Math.PI / 2]) {
+    await page.evaluate((s) => (window as any).rigsmithBench.shot(s), { design: d, skeleton: false, motion: 'still', yaw, pitch: 0.03, distance: f.distance, target: f.target });
+    images.push({ type: 'image', data: Buffer.from(await page.locator('#view').screenshot()).toString('base64'), mimeType: 'image/png' });
+  }
+  log({ tool: 'guide', name: d.name });
+  return { content: [{ type: 'text', text: g.markdown }, ...images] };
 });
 
 server.registerTool('rigsmith_note_human', {

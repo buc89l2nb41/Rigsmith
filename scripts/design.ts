@@ -1,4 +1,5 @@
 // 설계 JSON 명령줄 도구
+import './lib/node-source.ts';
 //   npx tsx scripts/design.ts check <파일> [--full]   검사(빠른/전체)
 //   npx tsx scripts/design.ts export <파일> [폴더]    GLB 내보내기(사람형은 두 판, 기본 out/)
 //   npx tsx scripts/design.ts examples                designs/에 예시 설계 쓰기

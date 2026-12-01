@@ -14,6 +14,8 @@ import { JOINT_TESTS, type JointTest, type SkinData, computeSkinData, jointTestP
 import { MeshView } from '../render/meshView.ts';
 import { STYLE_LABEL, type Style, buildPieces } from '../core/lowpoly.ts';
 import { DEFAULT_SPRITE_OPTIONS, type SpriteMeta, type SpriteOptions, renderSpriteSheet } from '../render/sprites.ts';
+import { createHashLike } from '../core/checks/hash.ts';
+import { generationGuide } from '../core/genPrompt.ts';
 import { type Design, defaultDesign, defaultPalette, designRadius, hexToRgb, parseDesign, rgbToHex, serializeDesign } from '../core/design.ts';
 import { type HelperShape, helperOptions, helperTriples, jointPlanes, prepareWeights, weightsAt } from '../core/weights.ts';
 import { type Camera, RaymarchRenderer, type StyleParams, type ViewParams, cameraBasis, screenRay, worldToScreen } from '../render/raymarch.ts';
@@ -36,6 +38,9 @@ let planted: PlantSpec[] = [];
 let useHelpers = true;
 /** 몸 색(설계 JSON palette, 선형 rgb). 기본은 틀의 색입니다. */
 let bodyColors: Colors = DEFAULT_COLORS as unknown as Colors;
+/** 생성 메시 원본(style generated): 뼈대 없는 GLB 바이트와 설계에 적을 파일 이름·해시 */
+let genSource: { bytes: Uint8Array; file: string; hash: string; foldFingers: boolean } | null = null;
+const srcMsg = () => (surfaceStyle === 'generated' && genSource ? { sourceBytes: genSource.bytes, foldFingers: genSource.foldFingers } : {});
 /** 자유 부품(설계 JSON parts). 지금은 설계 파일로만 넣습니다. */
 let partEdits: PartEdit[] = [];
 let build: CreatureBuild = buildCreature(template, params, planted, bodyColors, useHelpers, partEdits);
@@ -56,7 +61,7 @@ const meshView = new MeshView(renderer.gl);
 const cmp = { highlight: true, on: false, test: 'elbow' as JointTest, amount: 1, mesh: null as Mesh | null, sd: null as SkinData | null, dirty: true };
 // 표면 스타일. 클레이는 레이마칭으로, 도형풍은 GLB와 같은 메시를 LBS로 그립니다.
 let surfaceStyle: Style = 'clay';
-const lp = { ready: false, triangles: 0, info: '', worker: null as Worker | null, job: 0, timer: 0 };
+const lp = { ready: false, triangles: 0, verts: 0, info: '', worker: null as Worker | null, job: 0, timer: 0 };
 
 const PARAM_LABEL: Record<keyof HumanoidParams, string> = HUMANOID_LABELS;
 const PARAM_GROUPS: [string, (keyof HumanoidParams)[]][] = [
@@ -379,6 +384,7 @@ function rebuildLowpoly() {
     meshView.setMesh(pc.flat.mesh, pc.skin, pc.flat.colors);
     lp.ready = true;
     lp.triangles = pc.flat.mesh.indices.length / 3;
+    lp.verts = pc.flat.mesh.positions.length / 3;
     lp.info = `${(performance.now() - t0).toFixed(0)}ms`;
     updateStyleStats();
     return;
@@ -399,20 +405,59 @@ function rebuildLowpoly() {
       meshView.setMesh({ positions: d.positions, normals: d.normals, indices: d.indices }, { joints: d.joints, weights: d.weights }, d.colors);
       lp.ready = true;
       lp.triangles = d.indices.length / 3;
+      lp.verts = d.positions.length / 3;
       lp.info = `${Math.round(d.rawTriangles).toLocaleString()}개에서 줄임 · ${d.seconds.toFixed(1)}s`;
       updateStyleStats();
     };
-    w.postMessage({ id: job, template, params: { ...params }, planted, parts: partEdits, colors: bodyColors, style: surfaceStyle, helpers: useHelpers });
+    w.postMessage({ id: job, template, params: { ...params }, planted, parts: partEdits, colors: bodyColors, style: surfaceStyle, helpers: useHelpers, ...srcMsg() });
   }, 400);
 }
 
 function updateStyleStats() {
   $('subTitle').textContent = `사람형 · ${STYLE_LABEL[surfaceStyle]}`;
   $('styleStats').innerHTML = surfaceStyle === 'clay' ? '' :
-    `<dt>삼각형</dt><dd>${lp.ready ? lp.triangles.toLocaleString() : '—'}</dd><dt>정점</dt><dd>${lp.ready ? (lp.triangles * 3).toLocaleString() : '—'}</dd><dt>메시</dt><dd>${lp.info}</dd>`;
+    `<dt>삼각형</dt><dd>${lp.ready ? lp.triangles.toLocaleString() : '—'}</dd><dt>정점</dt><dd>${lp.ready ? lp.verts.toLocaleString() : '—'}</dd><dt>메시</dt><dd>${lp.info}</dd>`;
+}
+
+function refreshGenUi() {
+  $('genStyleBtn').hidden = !(genSource && template === 'humanoid');
+  $('genDownload').hidden = !genSource;
+}
+
+/** 생성 GLB를 가져와 원본 메시를 만들고, 사람형 뼈대를 맞춘 뒤 생성 메시 스타일로 바꿉니다. */
+function importGenerated(file: File) {
+  const btn = $<HTMLButtonElement>('genImport');
+  btn.disabled = true;
+  btn.textContent = '가져오는 중… (다시 뽑기 → 뼈대 맞추기)';
+  $('genStats').innerHTML = '';
+  if (template !== 'humanoid') setTemplate('humanoid');
+  const name = currentDesign().name;
+  file.arrayBuffer().then((buf) => {
+    const w = new Worker(new URL('./importWorker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (e) => {
+      const d = e.data;
+      w.terminate();
+      btn.disabled = false;
+      btn.textContent = '생성 GLB 가져오기 (사람형으로 리깅)';
+      if (!d.ok) { $('genStats').innerHTML = `<dt>실패</dt><dd class="bad">${d.error}</dd>`; return; }
+      genSource = { bytes: d.source, file: `${name}_source.glb`, hash: d.hash, foldFingers: true };
+      params = { ...d.params };
+      syncParamUi();
+      refreshGenUi();
+      rebuild();
+      setSurfaceStyle('generated');
+      $('genStats').innerHTML =
+        `<dt>원본</dt><dd>${Math.round(d.stats.inTriangles).toLocaleString()} 삼각형 · 텍스처 ${d.stats.texture}</dd>` +
+        `<dt>다시 뽑음</dt><dd>${Math.round(d.stats.triangles).toLocaleString()} · ${d.stats.components}덩어리 · ${d.stats.volumeL.toFixed(0)}L</dd>` +
+        `<dt>손끝 반폭</dt><dd>${(d.report.meshTipX * 100).toFixed(1)}cm</dd><dt>팔 높이</dt><dd>${(d.report.meshArmY * 100).toFixed(1)}cm</dd>` +
+        `<dt>걸린 시간</dt><dd>${d.seconds.toFixed(1)} s</dd>`;
+    };
+    w.postMessage({ bytes: new Uint8Array(buf), fileName: file.name, name, base: hp(), colors: bodyColors });
+  });
 }
 
 function setSurfaceStyle(st: Style) {
+  if (st === 'generated' && !genSource) st = 'clay';
   surfaceStyle = st;
   document.querySelectorAll<HTMLButtonElement>('#styleSeg button').forEach((b) => b.classList.toggle('on', b.dataset.style === st));
   if (st === 'clay') { lp.worker?.terminate(); lp.worker = null; lp.ready = false; updateStyleStats(); }
@@ -429,7 +474,7 @@ function exportMesh(st: Style): Promise<{ mesh: Mesh; skin: SkinData; colors: Fl
       if (!d.ok) return reject(new Error(d.error));
       resolve({ mesh: { positions: d.positions, normals: d.normals, indices: d.indices }, skin: { joints: d.joints, weights: d.weights }, colors: d.colors });
     };
-    w.postMessage({ id: 0, template, params: { ...params }, planted, parts: partEdits, colors: bodyColors, style: st, helpers: useHelpers });
+    w.postMessage({ id: 0, template, params: { ...params }, planted, parts: partEdits, colors: bodyColors, style: st, helpers: useHelpers, ...srcMsg() });
   });
 }
 
@@ -499,7 +544,7 @@ function runExport() {
       `<dt>부피</dt><dd>${d.volumeL.toFixed(1)} L</dd>` +
       `<dt>걸린 시간</dt><dd>${d.seconds.toFixed(1)} s</dd>`;
   };
-  worker.postMessage({ template, params: { ...params }, planted, parts: partEdits, name: currentDesign().name, colors: bodyColors, style: surfaceStyle });
+  worker.postMessage({ template, params: { ...params }, planted, parts: partEdits, name: currentDesign().name, colors: bodyColors, style: surfaceStyle, ...srcMsg() });
 }
 
 const paramInputs = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
@@ -526,7 +571,8 @@ function currentDesign(): Design {
   d.plants = planted.map((p) => ({ ...p }));
   d.parts = partEdits.map((e) => ({ ...e }));
   d.helpers = template === 'humanoid' && useHelpers;
-  d.style = surfaceStyle;
+  d.style = surfaceStyle === 'generated' && !genSource ? 'clay' : surfaceStyle;
+  if (d.style === 'generated' && genSource) d.source = { file: genSource.file, hash: genSource.hash, foldFingers: genSource.foldFingers };
   d.palette = Object.fromEntries(Object.entries(bodyColors).map(([k, v]) => [k, rgbToHex(v)]));
   return d;
 }
@@ -583,6 +629,7 @@ function setTemplate(t: TemplateId) {
   bodyColors = Object.fromEntries(Object.entries(defaultPalette(t)).map(([k, v]) => [k, hexToRgb(v)]));
   planted = [];
   partEdits = [];
+  if (t !== 'humanoid' && surfaceStyle === 'generated') surfaceStyle = 'clay';
   selectedPlant = -1;
   view.selectedBone = -1;
   motionMode = 'still';
@@ -602,6 +649,7 @@ function refreshMotionButtons() {
   const key = template + modes.map((m) => m.mode).join(',');
   const humanoid = template === 'humanoid';
   $('armsRow').hidden = !humanoid;
+  refreshGenUi();
   $('cmpSection').hidden = !humanoid;
   updateSubTitle();
   if (key === motionKey) return;
@@ -633,9 +681,21 @@ function bindDesignUi() {
   });
   $('designLoad').addEventListener('click', () => $('designFile').click());
   $('designFile').addEventListener('change', async () => {
-    const f = ($('designFile') as HTMLInputElement).files?.[0];
+    const files = [...(($('designFile') as HTMLInputElement).files ?? [])];
+    const f = files.find((x) => x.name.toLowerCase().endsWith('.json'));
     if (!f) return;
     const p = parseDesign(await f.text());
+    const glb = files.find((x) => x.name.toLowerCase().endsWith('.glb'));
+    if (p.design?.style === 'generated') {
+      const bytes = glb ? new Uint8Array(await glb.arrayBuffer()) : null;
+      if (!bytes || createHashLike(bytes) !== p.design.source!.hash) {
+        $('checkStats').innerHTML = `<dt>불러오기 실패</dt><dd class="bad">생성 메시 설계입니다. 원본 메시 ${p.design.source!.file.split('/').pop()}도 함께 고르세요${bytes ? '(고른 GLB의 해시가 다릅니다)' : ''}.</dd>`;
+        ($('designFile') as HTMLInputElement).value = '';
+        return;
+      }
+      genSource = { bytes, file: p.design.source!.file, hash: p.design.source!.hash, foldFingers: p.design.source!.foldFingers };
+      refreshGenUi();
+    }
     if (!p.design) { $('checkStats').innerHTML = `<dt>불러오기 실패</dt><dd class="bad">${p.errors.join(' ')}</dd>`; return; }
     applyDesign(p.design);
     $('checkStats').innerHTML = `<dt>불러옴</dt><dd>${p.design.name}</dd>`;
@@ -656,7 +716,7 @@ function bindDesignUi() {
         `<dt><b>${r.passed ? '통과' : '반려'}</b></dt><dd>${r.seconds.toFixed(1)}s</dd>` +
         (r.passed ? '' : `<dt></dt><dd class="bad" style="text-align:left">${(r.reasons as string[]).join('<br>')}</dd>`);
     };
-    worker.postMessage({ design: JSON.parse(serializeDesign(currentDesign())), level: 'fast' });
+    worker.postMessage({ design: JSON.parse(serializeDesign(currentDesign())), level: 'fast', ...(genSource && surfaceStyle === 'generated' ? { sourceBytes: genSource.bytes } : {}) });
   });
 }
 
@@ -712,6 +772,18 @@ function bindUi() {
   bindDesignUi();
   $<HTMLButtonElement>('exportBtn').addEventListener('click', runExport);
   $<HTMLButtonElement>('spriteBtn').addEventListener('click', runSprites);
+  $('guideBtn').addEventListener('click', () => {
+    const d = currentDesign();
+    const g = generationGuide({ ...d, style: 'clay' });
+    const ta = $<HTMLTextAreaElement>('guideText');
+    ta.hidden = false;
+    ta.value = g.markdown;
+    download(new Blob([g.markdown], { type: 'text/markdown' }), `${d.name}_guide.md`);
+    download(new Blob([JSON.stringify({ name: g.name, template: g.template, imagePrompts: g.imagePrompts, negative: g.negative, meshSettings: g.meshSettings, notes: g.notes }, null, 2) + '\n'], { type: 'application/json' }), `${d.name}_prompt.json`);
+  });
+  $('genImport').addEventListener('click', () => $('genFile').click());
+  $('genFile').addEventListener('change', () => { const f = ($('genFile') as HTMLInputElement).files?.[0]; if (f) importGenerated(f); ($('genFile') as HTMLInputElement).value = ''; });
+  $('genDownload').addEventListener('click', () => { if (genSource) download(new Blob([genSource.bytes as BlobPart], { type: 'model/gltf-binary' }), genSource.file.split('/').pop()!); });
   for (const b of document.querySelectorAll<HTMLButtonElement>('#styleSeg button')) b.addEventListener('click', () => setSurfaceStyle(b.dataset.style as Style));
   const ts = $<HTMLSelectElement>('cmpTest');
   ts.innerHTML = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `<option value="${k}">${JOINT_TESTS[k].label} (${JOINT_TESTS[k].maxDeg}°)</option>`).join('');

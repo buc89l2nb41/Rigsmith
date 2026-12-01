@@ -5,6 +5,7 @@ import { FINGERS } from './humanoid.ts';
 import { type BodyColors, DEFAULT_COLORS, type HumanoidParams } from './humanoid.ts';
 import type { Animator, Colors, CreatureBuild, PartEdit, Params, TemplateId } from './creature.ts';
 import { buildCreature, templateOf } from './templates/index.ts';
+import { transferWeights } from './generated.ts';
 import type { PreparedPart } from './parts.ts';
 import { handCellSize } from './checks/fingers.ts';
 import { countComponents, decimate } from './decimate.ts';
@@ -111,6 +112,8 @@ export interface CreatureInput {
   style?: Style;
   /** 자유 부품(설계 JSON parts) */
   parts?: PartEdit[];
+  /** style "generated"의 원본 메시 */
+  source?: { mesh: Mesh; colors: Float32Array; foldFingers: boolean };
 }
 
 /** 부품 하나의 대략 부피(m³). 겹친 부분은 따로 셉니다(본별 질량 비율에만 씁니다). */
@@ -209,6 +212,16 @@ export function exportCreature(input: CreatureInput, baseName: string, opt: Expo
     mesh = m;
     solid = m;
     skinFor = (b) => computeSkinData(m, prepareWeights(pps, b.skeleton.bones.map((x) => x.name), b.skeleton), b.helpers ? helperTriples(b.skeleton) : []);
+  } else if (style === 'generated') {
+    // 생성 메시: 겉모습은 원본 메시 그대로, 웨이트는 도형 대리 몸에서 옮겨 옵니다.
+    if (!input.source) throw new Error('style "generated"에는 원본 메시가 필요합니다.');
+    const src = input.source;
+    rawTriangles = src.mesh.indices.length / 3;
+    mesh = src.mesh;
+    colors = src.colors;
+    solid = src.mesh;
+    tick('source');
+    skinFor = (b) => transferWeights(src.mesh, b, src.foldFingers).skin;
   } else if (style === 'lowpolyPieces') {
     // 조각 방식: 같은 부품 목록이라 메시는 한 번만 만들고, 본 번호만 판마다 다시 맞춥니다.
     const pc = buildPieces(withH.parts, namesH);

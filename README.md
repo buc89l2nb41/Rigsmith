@@ -42,7 +42,9 @@
    - 이은 방식: 클레이 몸을 3,000 삼각형까지 강하게 줄인 한 덩어리입니다. 손가락·관절 근처는 덜 줄입니다.
 8. **스프라이트 시트:** GLB와 같은 메시·틀의 클립을 8방향에서 정사영으로 그려 PNG 한 장(투명 배경)과 칸 정보 JSON으로 냅니다.
 9. **자유 부품:** 설계 JSON의 `parts`로 틀 부품을 바꾸거나 빼고, 새 도형을 어느 본에나 더합니다. 사진을 보고 머리카락·반소매·셔츠 길이를 도형으로 옮기는 데 씁니다.
-10. **설계 JSON + 검사기 + 에이전트:** 캐릭터 하나 = 설계 JSON 하나입니다. 검사기가 통과·반려와 고칠 이유를 돌려주고, Claude Code가 MCP로 설계를 써서 검사를 통과한 것만 저장합니다.
+10. **생성 가이드:** 설계(틀·비율·색·꼬리 같은 심은 사슬)에서 이미지 생성·3D 생성에 넣을 요청 문장과 주의사항을 씁니다. 손가락·다리 사이 틈, 단색 배경처럼 생성 메시를 리깅하기 쉽게 만드는 조건이 들어갑니다.
+11. **생성 메시(사진 → 3D):** 사진을 이 PC의 TRELLIS.2(로컬)로 3D 메시로 만들고, 꽉 찬 한 겹으로 다시 뽑아 사람형 뼈대를 맞춘 뒤 도형 몸의 웨이트를 옮깁니다. 겉모습은 생성 메시, 관절·클립은 Rigsmith 것입니다. 붙어 나온 손가락은 손으로 묶습니다.
+12. **설계 JSON + 검사기 + 에이전트:** 캐릭터 하나 = 설계 JSON 하나입니다. 검사기가 통과·반려와 고칠 이유를 돌려주고, Claude Code가 MCP로 설계를 써서 검사를 통과한 것만 저장합니다.
 
 ![웨이트 보기](docs/images/02-weights.png)
 
@@ -134,6 +136,9 @@ npm run dev
 | `npm run design -- check <설계.json> [--full]` | 설계 JSON 검사 |
 | `npm run design -- export <설계.json>` | GLB 두 판 내보내기(설계의 style대로) |
 | `npm run sprites -- <설계.json> [--style lowpolyPieces] [--cell 128] [--dirs 8]` | 스프라이트 시트 PNG + JSON을 `out/`에 |
+| `npm run photo-to-design -- <사진> --name <이름>` | 사진 → 배경 지우기 → 로컬 TRELLIS.2 → 원본 메시 + 설계 JSON(`library/<이름>/`). TRELLIS 설치 폴더는 `TRELLIS_ROOT` |
+| `npm run import-mesh -- <생성.glb> --name <이름>` | 생성 메시 GLB → 원본 메시 + 설계 JSON |
+| `npm run gen-guide -- <설계.json>` | 설계 → 이미지·3D 생성용 영어 요청 문장, 피할 것, 주의사항, 기준 그림(`out/guides/<이름>/`) |
 
 Claude Code에서는 프로젝트의 `.mcp.json`으로 `rigsmith` MCP 서버가 붙습니다(도구: 형식 설명, 검사, 그림, 저장, 기록). 저장하면 GLB 두 판과 스프라이트 시트를 함께 씁니다.
 
@@ -142,7 +147,8 @@ Claude Code에서는 프로젝트의 `.mcp.json`으로 `rigsmith` MCP 서버가 
 이 폴더는 MakerHub 플러그인 약속(contract 1)을 따르는 stdio MCP 서버를 함께 갖고 있습니다(`makerhub/server.ts`, 설명 파일 `makerhub-plugin.json`).
 MakerHub의 **플러그인 관리 → MakerHub 플러그인**에서 이 폴더를 붙이면 됩니다. 처음 붙일 때 허브가 `npm install && npm run build`로 설치합니다.
 
-- 도구(모두 무료): `design_schema`(설계 형식), `check_design`(검사), `render_design`(PNG 그림), `export_glb`(GLB 두 판), `export_sprites`(스프라이트 시트)
+- 도구(모두 무료): `design_schema`(설계 형식), `check_design`(검사), `render_design`(PNG 그림), `export_glb`(GLB 두 판), `export_sprites`(스프라이트 시트), `generation_guide`(생성 요청 문장·기준 그림), `import_mesh`(생성 GLB → 리깅), `photo_to_design`(사진 → 로컬 TRELLIS → 리깅)
+- `photo_to_design`은 이 PC의 TRELLIS.2 설치본을 씁니다(MakerHub 설정의 `TRELLIS_ROOT`, 기본 `D:\TRELLIS2-stableprojectorz`). 서버가 꺼져 있으면 켜고 끝나면 끄며, 서버 켜기를 포함해 5~10분 걸립니다. 입력 파일 경로는 절대 경로나 Rigsmith 폴더 기준입니다.
 - 결과는 허브가 정한 폴더(허브 밖에서는 `.gen/mcp/`)에 작업마다 씁니다.
 - 설계의 `template`으로 사람형·비사람형을 모두 다룹니다.
 - `render_design`·`export_sprites`는 이 PC의 Chrome을 headless로 씁니다. 기본 경로에 없으면 `CHROME_PATH` 환경 변수로 알려 줍니다. 포트는 열지 않습니다(빌드된 화면 파일을 브라우저 요청 가로채기로 넘김).

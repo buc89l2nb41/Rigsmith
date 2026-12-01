@@ -10,9 +10,10 @@ import { type Part, type PreparedPart, prepareParts } from './parts.ts';
 import type { SkinData } from './skinning.ts';
 import { type HelperTriple, MAX_INFLUENCES, type WeightPrep, applyJointHelpers, colorAt, weightsAt } from './weights.ts';
 
-export type Style = 'clay' | 'lowpolyPieces' | 'lowpolyJoined';
-export const STYLES: Style[] = ['clay', 'lowpolyPieces', 'lowpolyJoined'];
-export const STYLE_LABEL: Record<Style, string> = { clay: '클레이', lowpolyPieces: '도형풍 · 조각', lowpolyJoined: '도형풍 · 이은' };
+/** generated: 생성 모델이 만든 메시(설계 JSON source)를 그대로 겉모습으로 쓰고, 도형 몸은 웨이트 대리로만 씁니다(사람형만). */
+export type Style = 'clay' | 'lowpolyPieces' | 'lowpolyJoined' | 'generated';
+export const STYLES: Style[] = ['clay', 'lowpolyPieces', 'lowpolyJoined', 'generated'];
+export const STYLE_LABEL: Record<Style, string> = { clay: '클레이', lowpolyPieces: '도형풍 · 조각', lowpolyJoined: '도형풍 · 이은', generated: '생성 메시' };
 
 /** 평면 셰이딩 메시: 면마다 정점 3개를 따로 갖습니다. corner[i] = 이 정점이 나뉘기 전 원래 정점 번호(웨이트 계산용) */
 export interface FlatMesh { mesh: Mesh; colors: Float32Array; corner: Uint32Array }

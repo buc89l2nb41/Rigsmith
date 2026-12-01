@@ -5,6 +5,9 @@ import type { Vec3 } from './math.ts';
 import { type Colors, type CreatureBuild, type PartEdit, type Params, SHAPE_SIZE_LEN, TEMPLATE_IDS, type TemplateId } from './creature.ts';
 import type { CreatureInput } from './export.ts';
 import type { ShapeKind } from './parts.ts';
+import { createHashLike } from './checks/hash.ts';
+import { readStaticGlb } from './glb.ts';
+import { computeNormals } from './mesh.ts';
 import { TEMPLATES, buildCreature, defaultParams, templateOf } from './templates/index.ts';
 import { PLANT_LIMITS, type MotionRule, type PlantSpec } from './planted.ts';
 import { STYLES, type Style } from './lowpoly.ts';
@@ -32,6 +35,11 @@ export interface Design {
   plants: PlantSpec[];
   /** 자유 부품: 틀 부품 바꾸기·빼기, 새 부품 더하기(creature.ts PartEdit) */
   parts: PartEdit[];
+  /**
+   * style "generated"일 때 겉모습으로 쓸 원본 메시(뼈대 없는 GLB, 정점색). 생성 모델 결과를 다시 뽑아 고정한 파일입니다.
+   * file은 작업 폴더 기준 경로, hash는 파일 바이트의 해시(바뀌면 반려), foldFingers는 붙은 네 손가락 웨이트를 손으로 모을지.
+   */
+  source?: { file: string; hash: string; foldFingers: boolean };
   /** 관절 보조 본을 넣을지(사람형만. GLB는 있음·없음 두 판을 모두 냅니다). */
   helpers: boolean;
   /** 사람이 적는 메모(검사에 쓰지 않음) */
@@ -71,7 +79,7 @@ export function parseDesign(input: unknown): ParseResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { design: null, errors: ['설계는 JSON 객체여야 합니다.'], warnings };
   const o = raw as Record<string, unknown>;
   const d = defaultDesign();
-  const known = new Set(['format', 'version', 'name', 'template', 'style', 'body', 'palette', 'plants', 'parts', 'helpers', 'notes']);
+  const known = new Set(['format', 'version', 'name', 'template', 'style', 'body', 'palette', 'plants', 'parts', 'source', 'helpers', 'notes']);
   for (const k of Object.keys(o)) if (!known.has(k)) errors.push(`알 수 없는 항목 "${k}"입니다. 쓸 수 있는 항목: ${[...known].join(', ')}`);
   if (o.format !== undefined && o.format !== DESIGN_FORMAT) errors.push(`format은 "${DESIGN_FORMAT}"이어야 합니다.`);
   if (o.version !== undefined && o.version !== DESIGN_VERSION) errors.push(`version은 ${DESIGN_VERSION}이어야 합니다.`);
@@ -165,6 +173,16 @@ export function parseDesign(input: unknown): ParseResult {
       });
     });
   }
+  // 생성 메시 원본
+  if (o.source !== undefined) {
+    const sv = o.source as Record<string, unknown>;
+    if (!sv || typeof sv !== 'object' || typeof sv.file !== 'string' || typeof sv.hash !== 'string') errors.push('source는 { file: 경로, hash: 해시, foldFingers: true/false } 객체여야 합니다.');
+    else d.source = { file: sv.file, hash: sv.hash, foldFingers: sv.foldFingers !== false };
+  }
+  if (d.style === 'generated') {
+    if (d.template !== 'humanoid') errors.push('style "generated"는 지금 template "humanoid"에서만 씁니다.');
+    if (!d.source) errors.push('style "generated"에는 source(원본 메시 파일)가 있어야 합니다. npm run import-mesh로 만드세요.');
+  }
   // 자유 부품
   if (o.parts !== undefined) {
     if (!Array.isArray(o.parts)) errors.push('parts는 배열이어야 합니다.');
@@ -215,6 +233,7 @@ export function serializeDesign(d: Design): string {
       id: e.id, remove: e.remove, bone: e.bone, shape: e.shape, offset: e.offset?.map(round), rotation: e.rotation?.map(round),
       size: e.size?.map(round), color: e.color ? rgbToHex(e.color) : undefined, k: e.k === undefined ? undefined : round(e.k), band: e.band === undefined ? undefined : round(e.band),
     }).filter(([, v]) => v !== undefined))) } : {}),
+    ...(d.source ? { source: { file: d.source.file, hash: d.source.hash, foldFingers: d.source.foldFingers } } : {}),
     ...(d.notes ? { notes: d.notes } : {}),
   };
   return JSON.stringify(out, null, 2) + '\n';
@@ -238,7 +257,8 @@ export function designSchemaText(): string {
     '공통 항목',
     '- name: 영문 이름(파일 이름)',
     `- template: ${TEMPLATE_IDS.map((x) => `"${x}"`).join(' | ')} (기본 humanoid). 틀에 따라 body·palette 항목이 다릅니다.`,
-    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(도형풍 조각: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(도형풍 이은: 한 덩어리를 강하게 줄인 각진 몸)',
+    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(도형풍 조각: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(도형풍 이은: 한 덩어리를 강하게 줄인 각진 몸) | "generated"(생성 메시: source의 메시를 겉모습으로, 도형 몸은 웨이트 대리로만. 사람형만)',
+    '- source: style "generated"일 때 { file(원본 메시 GLB 경로), hash, foldFingers }. 사진에서 만들 때는 npm run photo-to-design, 생성 GLB가 있으면 npm run import-mesh가 써 줍니다.',
     '- helpers: true/false(관절 보조 본, 사람형만)',
     '- body: 아래 틀별 값 중 바꿀 것만 적습니다',
     '- palette: 틀별 색 키("#rrggbb")',
@@ -275,9 +295,25 @@ export function buildFromDesign(d: Design, helpers = d.helpers): CreatureBuild {
   return buildCreature(d.template, d.body, d.plants, colorsOf(d), helpers, d.parts);
 }
 
+// 원본 메시 파일 읽기: 실행 환경이 정해 줍니다(Node 명령줄은 파일, 브라우저는 불러온 바이트).
+let sourceLoader: ((file: string) => Uint8Array) | null = null;
+export function setSourceLoader(f: ((file: string) => Uint8Array) | null) { sourceLoader = f; }
+
+/** 원본 메시를 읽고 해시를 확인합니다. 문제가 있으면 고칠 문장을 던집니다. */
+export function loadSource(d: Design) {
+  if (!d.source) throw new Error('source가 없습니다.');
+  if (!sourceLoader) throw new Error('원본 메시 파일을 읽을 수 없는 환경입니다.');
+  let bytes: Uint8Array;
+  try { bytes = sourceLoader(d.source.file); } catch { throw new Error(`원본 메시 파일 ${d.source.file}을 찾지 못했습니다.`); }
+  const hash = createHashLike(bytes);
+  if (hash !== d.source.hash) throw new Error(`원본 메시 파일 ${d.source.file}의 해시(${hash})가 설계에 적힌 값(${d.source.hash})과 다릅니다. 파일이 바뀌었습니다.`);
+  const s = readStaticGlb(bytes);
+  return { mesh: { positions: s.positions, indices: s.indices, normals: computeNormals(s.positions, s.indices) }, colors: s.colors, foldFingers: d.source.foldFingers, extras: s.extras };
+}
+
 /** 내보내기 입력(exportCreature) */
 export function designInput(d: Design): CreatureInput {
-  return { template: d.template, params: d.body, plants: d.plants, colors: colorsOf(d), style: d.style, parts: d.parts };
+  return { template: d.template, params: d.body, plants: d.plants, colors: colorsOf(d), style: d.style, parts: d.parts, source: d.style === 'generated' ? loadSource(d) : undefined };
 }
 
 /** 바닥 위 높이(m). 사람형은 키, 비사람형은 부품이 닿는 가장 높은 곳 */

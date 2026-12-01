@@ -39,3 +39,4 @@ body.render-only #panel, body.render-only #cmpLabels { display: none !important;
 .colors input[type="color"] { width: 44px; height: 20px; border: none; background: none; padding: 0; }
 #checkStats dd.bad { color: #ff9a8a; }
 [hidden] { display: none !important; }
+#guideText { width: 100%; box-sizing: border-box; font: 11px/1.4 ui-monospace, monospace; background: #1c1c22; color: inherit; border: 1px solid #3a3a44; border-radius: 6px; }

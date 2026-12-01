@@ -1,5 +1,5 @@
 // Rigsmith MakerHub 플러그인: stdio MCP 서버(약속 contract 1). 포트를 열지 않습니다.
-// 도구 5개(모두 무료): design_schema, check_design, render_design, export_glb, export_sprites
+// 도구 8개(모두 무료): design_schema, check_design, render_design, export_glb, export_sprites, generation_guide, import_mesh, photo_to_design
 // 규칙: 스키마에 .default()를 쓰지 않습니다(기본값은 코드에서 채움). 표준 출력에는 MCP 메시지만 씁니다(기록은 log()).
 // 무거운 계산은 워커 스레드(tasks.ts)에서 돌리고, 취소하면 스레드를 끊습니다.
 // 그림은 빌드된 화면(dist/)을 headless Chrome이 읽게 하되, 요청을 가로채 파일로 넘겨 포트를 열지 않습니다.
@@ -12,6 +12,8 @@ import { Worker } from 'node:worker_threads';
 import { HUB_MODE, OUTPUT_DIR, PluginError, log, runJob } from './hub.ts';
 import type { Extra, Job } from './hub.ts';
 import { defaultDesign, designFraming, designSchemaText, parseDesign, serializeDesign } from '../src/core/design.ts';
+import { generationGuide } from '../src/core/genPrompt.ts';
+import { cutoutBackground, ensureTrellis, runTrellis } from '../scripts/lib/generated-pipeline.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const server = new McpServer({ name: 'rigsmith', version: '0.1.0' });
@@ -157,6 +159,113 @@ server.registerTool('export_glb', {
   writeFileSync(path.join(job.dir, 'design.json'), r.designJson!);
   job.files.push('design.json');
   await job.progress(1, 1, '끝났습니다');
+  return { files: [...job.files] };
+}));
+
+// ---------- generation_guide ----------
+const guideShape = { design: designField };
+server.registerTool('generation_guide', {
+  title: '생성 가이드',
+  description: '설계를 바탕으로 이미지 생성과 3D 생성(이미지 → 메시)에 넣을 영어 요청 문장·피할 것·주의사항·권장 설정을 guide.md, prompt.json으로 쓰고, 기준 그림(클레이 정면·옆면) ref_front.png, ref_side.png를 씁니다. 생성 AI는 부르지 않습니다. 돈이 들지 않습니다.',
+  inputSchema: guideShape,
+}, (args, extra) => runJob({ tool: 'generation_guide', args, extra: extra as unknown as Extra, paid: false, schema: z.object(guideShape) }, async (job) => {
+  const d = { ...parseOrThrow(args.design), style: 'clay' as const };
+  await job.progress(0, 2, '요청 문장을 쓰는 중입니다');
+  const g = generationGuide(d);
+  writeFileSync(path.join(job.dir, 'guide.md'), g.markdown);
+  writeFileSync(path.join(job.dir, 'prompt.json'), JSON.stringify({ name: g.name, template: g.template, imagePrompts: g.imagePrompts, negative: g.negative, meshSettings: g.meshSettings, notes: g.notes }, null, 2) + '\n');
+  job.files.push('guide.md', 'prompt.json');
+  await job.progress(1, 2, '기준 그림을 그리는 중입니다');
+  const page = await getPage();
+  const f = designFraming(d);
+  for (const [nm, yaw] of [['ref_front.png', 0], ['ref_side.png', -Math.PI / 2]] as const) {
+    await page.evaluate((s) => (window as unknown as { rigsmithBench: { shot: (x: unknown) => Promise<void> } }).rigsmithBench.shot(s), { design: d, skeleton: false, motion: 'still', yaw, pitch: 0.03, distance: f.distance, target: f.target });
+    writeFileSync(path.join(job.dir, nm), await page.locator('#view').screenshot());
+    job.files.push(nm);
+  }
+  await job.progress(2, 2, '끝났습니다');
+  return { files: [...job.files] };
+}));
+
+// ---------- import_mesh / photo_to_design (생성 메시) ----------
+/** 입력 파일 경로: 절대 경로 또는 Rigsmith 폴더 기준 */
+function inputFile(p: string, what: string): string {
+  const f = path.isAbsolute(p) ? p : path.resolve(ROOT, p);
+  if (!existsSync(f)) throw new PluginError('bad_input', `${what} 파일을 찾지 못했습니다: ${p}`);
+  return f;
+}
+const nameField = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/).describe('영문 이름(파일 이름). 영문자로 시작하는 영문·숫자·밑줄');
+const baseField = designField.optional().describe('기준 설계(선택): 키·다리 길이·색·심은 사슬(꼬리 등)을 여기서 가져옵니다. 없으면 기본 사람(키 1.75m)');
+type ImportOut = { ok: boolean; code?: string; message?: string; files?: string[]; passed?: boolean; reasons?: string[]; stats?: { triangles: number; components: number; volumeL: number }; report?: { meshTipX: number; meshArmY: number }; texture?: string; seconds?: number };
+async function runImport(job: Job, glbPath: string, args: { name: string; base_design?: unknown; close?: number; keep_fingers?: boolean }) {
+  const r = await runTask<ImportOut>(job, { kind: 'import', glbPath, name: args.name, base: args.base_design, close: args.close, foldFingers: !args.keep_fingers, outDir: job.dir });
+  if (!r.ok) throw new PluginError(r.code ?? 'internal', r.message ?? '가져오기 실패');
+  job.files.push(...r.files!);
+  log(`import ${args.name}: ${r.stats!.triangles} tris, ${r.stats!.volumeL.toFixed(1)}L, check ${r.passed ? 'pass' : 'fail'}`);
+  if (!r.passed) throw new PluginError('bad_input', '가져온 설계가 빠른 검사에서 반려됐습니다(report.md 참고): ' + r.reasons!.join(' '));
+}
+
+const importShape = {
+  glb_path: z.string().describe('이미지 → 3D 생성 모델(TRELLIS 등)이 만든 GLB 파일 경로. 절대 경로 또는 Rigsmith 폴더 기준'),
+  name: nameField,
+  base_design: baseField,
+  close: z.number().int().min(0).max(6).optional().describe('표면 구멍 메우기 칸 수(4mm 격자). 기본 2. 다시 뽑은 메시가 여러 덩어리면 키웁니다'),
+  keep_fingers: z.boolean().optional().describe('true면 손가락 웨이트를 손으로 모으지 않습니다(손가락이 떨어져 생성된 메시만). 기본 false'),
+};
+server.registerTool('import_mesh', {
+  title: '생성 메시 가져오기',
+  description: '이미지 → 3D 생성 모델이 만든 GLB를 사람형으로 리깅합니다. 꽉 찬 한 겹으로 다시 뽑고(<이름>_source.glb), 팔 길이를 메시에 맞춘 설계(<이름>.json, style "generated")를 쓰고, 빠른 검사(report.md)를 통과하면 GLB 두 판(보조 본 있음·없음, 걷기·숨쉬기 클립)을 씁니다. 붙어 나온 네 손가락은 손으로 묶습니다. 10~30초, 돈이 들지 않습니다.',
+  inputSchema: importShape,
+}, (args, extra) => runJob({ tool: 'import_mesh', args, extra: extra as unknown as Extra, paid: false, schema: z.object(importShape) }, async (job) => {
+  const glb = inputFile(args.glb_path, '생성 GLB');
+  await job.progress(0, 1, '다시 뽑고 뼈대를 맞추는 중입니다(10~30초)');
+  await runImport(job, glb, args);
+  await job.progress(1, 1, '끝났습니다');
+  return { files: [...job.files] };
+}));
+
+const photoShape = {
+  image_path: z.string().describe('사진 경로(PNG·JPEG·WebP). 절대 경로 또는 Rigsmith 폴더 기준. 단색·밝은 배경이면 배경을 지웁니다(투명 PNG면 그대로)'),
+  name: nameField,
+  base_design: baseField,
+  faces: z.number().int().min(10000).max(300000).optional().describe('TRELLIS가 낼 면 수. 기본 50000'),
+  resolution: z.enum(['512', '1024']).optional().describe('TRELLIS 해상도. 기본 512(8GB 그래픽카드)'),
+  close: z.number().int().min(0).max(6).optional().describe('표면 구멍 메우기 칸 수. 기본 2'),
+  keep_server: z.boolean().optional().describe('true면 끝난 뒤 TRELLIS 서버를 끄지 않습니다(이어서 여러 장 만들 때). 기본 false'),
+};
+server.registerTool('photo_to_design', {
+  title: '사진으로 캐릭터 만들기',
+  description: '사진 한 장으로 리깅된 캐릭터를 만듭니다: 배경 지우기(<이름>_cutout.png) → 이 PC의 TRELLIS.2로 3D 메시 생성(<이름>_trellis.glb, 서버가 꺼져 있으면 켜고 끝나면 끔) → import_mesh와 같은 가져오기(원본 메시, 설계, GLB 두 판). TRELLIS 설치본(TRELLIS_ROOT)과 NVIDIA 그래픽카드가 있어야 합니다. 서버 켜기를 포함해 5~10분 걸립니다. 유료 API를 부르지 않습니다.',
+  inputSchema: photoShape,
+}, (args, extra) => runJob({ tool: 'photo_to_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(photoShape) }, async (job) => {
+  const photo = inputFile(args.image_path, '사진');
+  const total = 4;
+  await job.progress(0, total, '사진 배경을 지우는 중입니다');
+  const page = await getPage();
+  const cut = await cutoutBackground(page, new Uint8Array(readFileSync(photo)), path.basename(photo));
+  const cutFile = path.join(job.dir, `${args.name}_cutout.png`);
+  writeFileSync(cutFile, cut.png);
+  job.files.push(`${args.name}_cutout.png`);
+  if (job.signal.aborted) throw new PluginError('cancelled', '취소했습니다.');
+  await job.progress(1, total, 'TRELLIS 서버를 준비하는 중입니다(꺼져 있으면 1~3분)');
+  const wrap = async <T>(f: () => Promise<T>): Promise<T> => {
+    try { return await f(); } catch (e) {
+      const code = (e as { code?: string }).code;
+      throw new PluginError(code === 'cancelled' || code === 'missing_program' || code === 'upstream_failed' ? code : 'internal', e instanceof Error ? e.message : String(e));
+    }
+  };
+  const srv = await wrap(() => ensureTrellis(path.join(job.dir, 'trellis-server.log'), job.signal, log));
+  const genName = `${args.name}_trellis.glb`;
+  try {
+    await job.progress(2, total, 'TRELLIS로 3D 메시를 만드는 중입니다(1~2분)');
+    await wrap(() => runTrellis(cutFile, path.join(job.dir, genName), args.faces ?? 50000, args.resolution ?? '512', job.signal));
+    job.files.push(genName);
+  } finally {
+    if (srv.started && !args.keep_server) srv.stop();
+  }
+  await job.progress(3, total, '다시 뽑고 뼈대를 맞추는 중입니다');
+  await runImport(job, path.join(job.dir, genName), args);
+  await job.progress(4, total, '끝났습니다');
   return { files: [...job.files] };
 }));
 

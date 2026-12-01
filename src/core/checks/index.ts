@@ -3,9 +3,10 @@
 //  - full: fast + 웨이트(표면 점 1cm + 손 격자), GLB 내보내기 검사(덩어리, 메시 손가락 틈, 웨이트 합), 두 번 내보내 해시 비교,
 //          관절 부피(참고 값, 통과 기준 없음) — 1분 안팎
 import { createHashLike } from './hash.ts';
-import { type Design, buildFromDesign, colorsOf, designHeight, designInput, parseDesign } from '../design.ts';
+import { type Design, buildFromDesign, colorsOf, designHeight, designInput, loadSource, parseDesign } from '../design.ts';
 import { exportCreature } from '../export.ts';
 import { checkIntact, templateOf } from '../templates/index.ts';
+import { sourceStats, transferWeights } from '../generated.ts';
 import type { HumanoidParams } from '../humanoid.ts';
 import { readGlb } from '../glb.ts';
 import { FINGERS, humanoidHeight, standardBoneNames } from '../humanoid.ts';
@@ -114,6 +115,20 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
   if (leak) wr.push(`웨이트가 관계없는 부위로 새는 점 ${leak}개: ${[...leakPairs.entries()].sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k, v]) => `${k}(${v})`).join(', ')}. 두 부위가 너무 가깝습니다(굵기·폭·길이를 조정하세요).`);
   add('weights', '웨이트', wr, `표면 점 ${pts.length.toLocaleString()}개에서 합 1, 새기 0`);
 
+  // 생성 메시: 원본 파일·해시·한 덩어리
+  const generated = d.style === 'generated';
+  let src: ReturnType<typeof loadSource> | null = null;
+  if (generated) {
+    try {
+      src = loadSource(d);
+      const st = sourceStats(src.mesh);
+      add('source', '원본 메시', st.components === 1 ? [] : [`원본 메시가 ${st.components}덩어리입니다. 다시 뽑기(import-mesh)를 다시 하세요.`], `${d.source!.file} · 삼각형 ${st.triangles.toLocaleString()} · 한 덩어리 · 해시 맞음`);
+    } catch (e) {
+      add('source', '원본 메시', [e instanceof Error ? e.message : String(e)], '');
+      return done(d);
+    }
+  }
+
   if (level === 'full') {
     const input = designInput(d);
     const r1 = exportCreature(input, d.name);
@@ -123,7 +138,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
     // 조각 방식은 부품마다 따로 떨어진 조각이 정상입니다.
     if (d.style === 'lowpolyPieces') add('mesh', '조각', [], `조각 메시 ${r1.components}덩어리, 삼각형 ${tris}개(정점 ${(r1.mesh.positions.length / 3).toLocaleString()}개)`, true);
     else add('mesh', '한 덩어리', r1.components === 1 ? [] : [`내보낸 메시가 ${r1.components}덩어리입니다.`], `덩어리 1, 삼각형 ${tris}개, 부피 ${(r1.volumeM3 * 1000).toFixed(1)}L`);
-    if (humanoid) {
+    if (humanoid && !generated) {
       const mf = meshFingerGaps(r1.mesh, b.skeleton);
       add('meshFingers', '메시 손가락 틈', mf.fused.map((x) => `내보낸 메시에서 ${x}가 붙었습니다.`), `${mf.total - mf.fused.length}/${mf.total} 틈 있음`);
     }
@@ -137,7 +152,11 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
       const same = r1.variants.every((v, i) => createHashLike(v.glb) === createHashLike(r2.variants[i].glb));
       add('determinism', '결정성', same ? [] : ['같은 설계로 두 번 내보낸 GLB가 다릅니다.'], '두 번 내보낸 GLB 해시가 같음');
     }
-    if (humanoid) {
+    if (generated && src) {
+      const tr = transferWeights(src.mesh, buildFromDesign(d, true), src.foldFingers);
+      add('genWeights', '생성 메시 웨이트(참고)', [], `새는 정점 ${tr.leaks.toLocaleString()}개${tr.leakPairs.length ? ` (${tr.leakPairs.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}. 생성 메시에서 붙어 나온 부위(허벅지 안쪽 등)에서 생깁니다${src.foldFingers ? '. 네 손가락은 손으로 모음' : ''}.`, true);
+    }
+    if (humanoid && !generated) {
       const v0 = r1.variants.find((v) => v.helpers)!;
       const sk = buildFromDesign(d, true).skeleton;
       const jv = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `${JOINT_TESTS[k].label} ${JOINT_TESTS[k].maxDeg}° LBS ${(measureJoint(r1.mesh, v0.skin, sk, k).lbs.ratio * 100).toFixed(1)}%`);

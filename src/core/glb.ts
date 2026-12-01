@@ -212,3 +212,34 @@ export function readGlb(bytes: Uint8Array): { json: Record<string, any>; bin: Ui
   const bl = dv.getUint32(20 + jl, true);
   return { json, bin: bytes.subarray(28 + jl, 28 + jl + bl) };
 }
+
+/**
+ * 뼈대 없는 메시 GLB(위치·법선·정점색·인덱스). 생성 메시를 다시 뽑아 고정해 둔 "원본 메시" 파일에 씁니다.
+ * 같은 입력이면 같은 바이트입니다.
+ */
+export function writeStaticGlb(name: string, mesh: Mesh, colors: Float32Array, extras: Record<string, unknown> = {}): Uint8Array {
+  const sk: Skeleton = { bones: [{ name: 'Root', parent: null, head: [0, 0, 0], tail: [0, 1, 0], rotation: [0, 0, 0, 1] }] };
+  const n = mesh.positions.length / 3;
+  const joints = new Uint16Array(n * 4);
+  const weights = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) weights[i * 4] = 1;
+  return writeGlb({ name, skeleton: sk, mesh, skin: { joints, weights }, colors, clips: [], extras });
+}
+
+/** GLB의 첫 메시에서 위치·정점색·인덱스를 읽습니다(우리가 쓴 GLB용: 인덱스 uint32, 색 float VEC3). */
+export function readStaticGlb(bytes: Uint8Array): { positions: Float32Array; colors: Float32Array; indices: Uint32Array; extras: Record<string, any> } {
+  const { json, bin } = readGlb(bytes);
+  const prim = json.meshes[0].primitives[0];
+  const view = (acc: number, Arr: Float32ArrayConstructor | Uint32ArrayConstructor) => {
+    const a = json.accessors[acc];
+    const bv = json.bufferViews[a.bufferView];
+    const n = a.count * (a.type === 'VEC3' ? 3 : a.type === 'VEC4' ? 4 : 1);
+    return new Arr(bin.slice(bv.byteOffset, bv.byteOffset + n * 4).buffer as ArrayBuffer);
+  };
+  return {
+    positions: view(prim.attributes.POSITION, Float32Array) as Float32Array,
+    colors: prim.attributes.COLOR_0 !== undefined ? view(prim.attributes.COLOR_0, Float32Array) as Float32Array : new Float32Array(json.accessors[prim.attributes.POSITION].count * 3).fill(0.7),
+    indices: view(prim.indices, Uint32Array) as Uint32Array,
+    extras: json.extras ?? {},
+  };
+}

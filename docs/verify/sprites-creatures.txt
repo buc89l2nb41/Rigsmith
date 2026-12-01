@@ -1,2 +1,2 @@
-out\sprites-creatures\Spider_sprites.png (1024×2048, 칸 128px, 16줄, 0.3s)
+out\sprites-creatures\Spider_sprites.png (1024×2048, 칸 128px, 16줄, 0.2s)
 out\sprites-creatures\Spider_sprites.json

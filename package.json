@@ -15,7 +15,10 @@
     "design": "tsx scripts/design.ts",
     "makerhub": "node --import tsx makerhub/server.ts",
     "verify": "node --import tsx scripts/verify/run.ts",
-    "sprites": "node --import tsx scripts/sprites.ts"
+    "sprites": "node --import tsx scripts/sprites.ts",
+    "import-mesh": "node --import tsx scripts/import-mesh.ts",
+    "photo-to-design": "node --import tsx scripts/photo-to-design.ts",
+    "gen-guide": "node --import tsx scripts/gen-guide.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
