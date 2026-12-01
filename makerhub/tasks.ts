@@ -1,8 +1,8 @@
 // 무거운 계산(검사, GLB 내보내기)을 워커 스레드에서 돌립니다. 취소하면 서버가 이 스레드를 바로 끊습니다.
 import { parentPort, workerData } from 'node:worker_threads';
 import { checkDesign, formatReport } from '../src/core/checks/index.ts';
-import { hexToRgb, serializeDesign } from '../src/core/design.ts';
-import { exportHumanoid } from '../src/core/export.ts';
+import { designInput, serializeDesign } from '../src/core/design.ts';
+import { exportCreature } from '../src/core/export.ts';
 
 type Task = { kind: 'check'; design: unknown; level: 'fast' | 'full' } | { kind: 'export'; design: unknown };
 const t = workerData as Task;
@@ -18,7 +18,7 @@ try {
       parentPort!.postMessage({ ok: false, code: 'bad_input', message: '설계가 빠른 검사에서 반려됐습니다: ' + fast.reasons.join(' '), markdown: formatReport(fast) });
     } else {
       const d = fast.design;
-      const r = exportHumanoid(d.body, d.plants, d.name, { colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) }, style: d.style });
+      const r = exportCreature(designInput(d), d.name);
       const files = r.variants.map((v) => ({ name: v.fileName, bytes: v.glb }));
       parentPort!.postMessage({
         ok: true, files, designJson: serializeDesign(d), markdown: formatReport(fast),

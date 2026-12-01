@@ -2,7 +2,6 @@
 //  - 조각 방식(pieces): 부품마다 면 수가 적은 도형을 만들어 본에 100% 붙입니다. 웨이트 계산이 없고 관절이 찌그러지지 않습니다.
 //  - 이은 방식(joined): 클레이와 같은 SDF 몸을 뽑아 강하게 면을 줄입니다. 웨이트는 SDF 거리에서 구하고, 관절 근처는 덜 줄입니다.
 // 둘 다 면마다 단색·평면 셰이딩입니다. 그러려면 면끼리 정점을 나눠야 하므로 정점 수 = 삼각형 수 × 3입니다.
-import { handCellSize } from './checks/fingers.ts';
 import { decimate } from './decimate.ts';
 import { FINGERS } from './humanoid.ts';
 import { type Vec3, mat3MulVec, v3 } from './math.ts';
@@ -176,9 +175,8 @@ export interface JoinedOptions {
 export const JOINED_DEFAULTS = { targetTriangles: 3000, jointImportance: 4, fingerImportance: 6 };
 
 /** 이은 방식의 공유 정점 메시(아직 나누기 전). 웨이트는 이 정점에서 구한 뒤 나눈 정점에 그대로 복사합니다. */
-export function buildJoinedShared(pps: PreparedPart[], wPrep: WeightPrep, boneNames: string[], fingerThickness: number, opt: JoinedOptions = {}): { shared: Mesh; rawTriangles: number; cell: number } {
+export function buildJoinedShared(pps: PreparedPart[], wPrep: WeightPrep, boneNames: string[], cell: number, opt: JoinedOptions = {}): { shared: Mesh; rawTriangles: number; cell: number } {
   const o = { targetTriangles: opt.targetTriangles ?? JOINED_DEFAULTS.targetTriangles, jointImportance: opt.jointImportance ?? JOINED_DEFAULTS.jointImportance, fingerImportance: opt.fingerImportance ?? JOINED_DEFAULTS.fingerImportance };
-  const cell = 2 * handCellSize(fingerThickness);
   const raw = extractMesh(pps, { cell });
   const n = raw.positions.length / 3;
   const importance = new Float32Array(n).fill(1);

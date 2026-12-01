@@ -11,8 +11,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { HUB_MODE, OUTPUT_DIR, PluginError, log, runJob } from './hub.ts';
 import type { Extra, Job } from './hub.ts';
-import { defaultDesign, designSchemaText, parseDesign, serializeDesign } from '../src/core/design.ts';
-import { humanoidHeight } from '../src/core/humanoid.ts';
+import { defaultDesign, designFraming, designSchemaText, parseDesign, serializeDesign } from '../src/core/design.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const server = new McpServer({ name: 'rigsmith', version: '0.1.0' });
@@ -130,12 +129,10 @@ server.registerTool('render_design', {
   if (job.signal.aborted) throw new PluginError('cancelled', '취소했습니다.');
   await job.progress(1, 2, '그리는 중입니다');
   const v = VIEWS[args.view ?? 'three-quarter'];
-  const h = humanoidHeight(d.body);
-  const { hexToRgb } = await import('../src/core/design.ts');
+  const f = designFraming(d);
   await page.evaluate((s) => (window as unknown as { rigsmithBench: { shot: (x: unknown) => Promise<void> } }).rigsmithBench.shot(s), {
-    params: d.body, planted: d.plants, helpers: d.helpers, style: d.style, mode: args.mode ?? 'surface', bone: args.bone, skeleton: false,
-    colors: { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) },
-    yaw: v.yaw, pitch: v.pitch, distance: Math.max(2.4, h * 1.9), target: [0, h * 0.52, 0],
+    design: d, mode: args.mode ?? 'surface', bone: args.bone, skeleton: false,
+    yaw: v.yaw, pitch: v.pitch, distance: f.distance, target: f.target,
   });
   const png = await page.locator('#view').screenshot();
   writeFileSync(path.join(job.dir, 'render.png'), png);

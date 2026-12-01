@@ -1,0 +1,21 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Snake",
+  "template": "chain",
+  "style": "clay",
+  "helpers": false,
+  "body": {
+    "segments": 12,
+    "length": 1.6,
+    "radius": 0.045,
+    "taper": 0.75,
+    "headSize": 1.35,
+    "upright": 0
+  },
+  "palette": {
+    "body": "#7f9a5a",
+    "accent": "#d8c98c"
+  },
+  "plants": []
+}

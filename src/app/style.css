@@ -38,3 +38,4 @@ body.render-only #panel, body.render-only #cmpLabels { display: none !important;
 .colors label { display: flex; align-items: center; justify-content: space-between; margin: 3px 0; }
 .colors input[type="color"] { width: 44px; height: 20px; border: none; background: none; padding: 0; }
 #checkStats dd.bad { color: #ff9a8a; }
+[hidden] { display: none !important; }

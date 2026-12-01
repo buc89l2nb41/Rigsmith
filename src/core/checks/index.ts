@@ -1,12 +1,14 @@
 // 검사기: 설계 JSON 하나를 받아 통과·반려와 이유를 돌려줍니다. 에이전트(MCP)와 앱, 명령줄이 같은 함수를 씁니다.
-//  - fast: 형식, 사람형 규칙, 뼈 축 끊김, 몸 밖 본, 손가락 분리, 웨이트(표면 점 2cm) — 수 초
+//  - fast: 형식, 틀 규칙(사람형은 표준 본), 뼈 축 끊김, 몸 밖 본, 손가락 분리(사람형), 웨이트(표면 점 2cm) — 수 초
 //  - full: fast + 웨이트(표면 점 1cm + 손 격자), GLB 내보내기 검사(덩어리, 메시 손가락 틈, 웨이트 합), 두 번 내보내 해시 비교,
 //          관절 부피(참고 값, 통과 기준 없음) — 1분 안팎
 import { createHashLike } from './hash.ts';
-import { type Design, buildFromDesign, hexToRgb, parseDesign } from '../design.ts';
-import { exportHumanoid } from '../export.ts';
+import { type Design, buildFromDesign, colorsOf, designHeight, designInput, parseDesign } from '../design.ts';
+import { exportCreature } from '../export.ts';
+import { checkIntact, templateOf } from '../templates/index.ts';
+import type { HumanoidParams } from '../humanoid.ts';
 import { readGlb } from '../glb.ts';
-import { FINGERS, checkTemplateIntact, humanoidHeight, standardBoneNames } from '../humanoid.ts';
+import { FINGERS, humanoidHeight, standardBoneNames } from '../humanoid.ts';
 import { type Vec3, v3 } from '../math.ts';
 import type { Mesh } from '../mesh.ts';
 import { prepareParts, sceneDistance } from '../parts.ts';
@@ -30,7 +32,7 @@ export interface CheckReport {
   seconds: number;
   design: Design | null;
   /** 전체 검사에서 내보낸 결과(저장할 때 다시 내보내지 않으려고 둡니다) */
-  exported?: ReturnType<typeof exportHumanoid>;
+  exported?: ReturnType<typeof exportCreature>;
 }
 
 /** opts.repeat: 전체 검사에서 GLB를 두 번 내보내 해시를 비교할지(기본 true). 저장할 때는 끄고 한 번만 내보냅니다. */
@@ -40,30 +42,40 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
   const add = (id: string, name: string, reasons: string[], detail: string, info = false) => items.push({ id, name, ok: info || reasons.length === 0, info, detail: reasons.length && !info ? reasons.slice(0, 6).join(' ') + (reasons.length > 6 ? ` 외 ${reasons.length - 6}건` : '') : detail });
   const parsed = parseDesign(input);
   add('schema', '설계 형식', parsed.errors, '형식 맞음');
-  let exported: ReturnType<typeof exportHumanoid> | undefined;
+  let exported: ReturnType<typeof exportCreature> | undefined;
   const done = (design: Design | null): CheckReport => {
     const reasons = items.filter((x) => !x.ok).map((x) => `[${x.name}] ${x.detail}`);
-    return { ok: reasons.length === 0, level, name: design?.name ?? null, heightCm: design ? Math.round(humanoidHeight(design.body) * 1000) / 10 : null, items, reasons, warnings: parsed.warnings, seconds: (performance.now() - t0) / 1000, design, exported };
+    return { ok: reasons.length === 0, level, name: design?.name ?? null, heightCm: design ? Math.round(designHeight(design) * 1000) / 10 : null, items, reasons, warnings: parsed.warnings, seconds: (performance.now() - t0) / 1000, design, exported };
   };
   if (!parsed.design) return done(null);
   const d = parsed.design;
+  const humanoid = d.template === 'humanoid';
+  const hp = d.body as unknown as HumanoidParams;
   // 반려는 아니지만 알려 줄 것: 사람 범위를 크게 벗어난 키·비율
-  const hgt = humanoidHeight(d.body);
-  if (hgt < 1.2 || hgt > 2.05) parsed.warnings.push(`키 ${(hgt * 100).toFixed(0)}cm는 어른 사람 범위(대략 145~200cm)를 벗어났습니다. 의도한 것이면 괜찮습니다.`);
-  const heads = hgt / d.body.headHeight;
-  if (heads < 4 || heads > 8.5) parsed.warnings.push(`머리 ${heads.toFixed(1)}개 키입니다(사람은 대략 6~8개, 아이·만화풍은 3~5개).`);
+  if (humanoid) {
+    const hgt = humanoidHeight(hp);
+    if (hgt < 1.2 || hgt > 2.05) parsed.warnings.push(`키 ${(hgt * 100).toFixed(0)}cm는 어른 사람 범위(대략 145~200cm)를 벗어났습니다. 의도한 것이면 괜찮습니다.`);
+    const heads = hgt / hp.headHeight;
+    if (heads < 4 || heads > 8.5) parsed.warnings.push(`머리 ${heads.toFixed(1)}개 키입니다(사람은 대략 6~8개, 아이·만화풍은 3~5개).`);
+  }
   const b = buildFromDesign(d);
   const pps = prepareParts(b.parts);
   const names = b.skeleton.bones.map((x) => x.name);
 
-  const missing = standardBoneNames().filter((n) => !names.includes(n));
-  add('humanoid', '사람형 규칙', [...missing.map((n) => `표준 본 ${n}이 없습니다.`), ...checkTemplateIntact(b, d.body)], `표준 본 ${standardBoneNames().length}개, 심은 본 ${b.skeleton.bones.length - b.templateBoneCount}개`);
+  if (humanoid) {
+    const missing = standardBoneNames().filter((n) => !names.includes(n));
+    add('humanoid', '사람형 규칙', [...missing.map((n) => `표준 본 ${n}이 없습니다.`), ...checkIntact(b, colorsOf(d))], `표준 본 ${standardBoneNames().length}개, 심은 본 ${b.skeleton.bones.length - b.templateBoneCount}개`);
+  } else {
+    add('template', '틀 규칙', checkIntact(b, colorsOf(d)), `${templateOf(d.template).label} 틀 본 ${b.templateBoneCount}개, 심은 본 ${b.skeleton.bones.length - b.templateBoneCount}개`);
+  }
   add('axes', '뼈 축 끊김', checkBoneAxes(b.skeleton, pps), '모든 뼈 위가 몸 안');
   const outside = b.skeleton.bones.filter((bn) => !bn.helper && sceneDistance(pps, v3.scale(v3.add(bn.head, bn.tail), 0.5)) >= 0).map((bn) => `${bn.name}의 가운데가 몸 밖에 있습니다.`);
   add('coverage', '몸 밖 본', outside, '모든 본이 몸 안');
-  const cell = handCellSize(d.body.fingerThickness);
-  const fr = checkFingers(b.skeleton, pps, cell);
-  add('fingers', '손가락 분리', fr.reasons, `최소 틈 ${(fr.minGap * 1000).toFixed(1)}mm (필요 ${(fr.requiredGap * 1000).toFixed(1)}mm)`);
+  const cell = humanoid ? handCellSize(hp.fingerThickness) : 0.01;
+  if (humanoid) {
+    const fr = checkFingers(b.skeleton, pps, cell);
+    add('fingers', '손가락 분리', fr.reasons, `최소 틈 ${(fr.minGap * 1000).toFixed(1)}mm (필요 ${(fr.requiredGap * 1000).toFixed(1)}mm)`);
+  }
 
   // 웨이트: 표면 점에서 합, 빈 웨이트, 본 수, 새기
   const lo: Vec3 = [1e9, 1e9, 1e9];
@@ -73,7 +85,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
     hi[a] = Math.max(hi[a], pp.bound.center[a] + pp.bound.radius);
   }
   const pts = surfacePoints(pps, lo, hi, level === 'full' ? 0.01 : 0.02);
-  if (level === 'full') {
+  if (level === 'full' && humanoid) {
     for (const side of ['Left', 'Right']) {
       const hb = b.skeleton.bones.filter((x) => x.name.startsWith(side) && (x.name.endsWith('Hand') || /Proximal|Intermediate|Distal/.test(x.name)));
       const hlo: Vec3 = [1e9, 1e9, 1e9];
@@ -103,30 +115,35 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
   add('weights', '웨이트', wr, `표면 점 ${pts.length.toLocaleString()}개에서 합 1, 새기 0`);
 
   if (level === 'full') {
-    const colors = { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) };
-    const r1 = exportHumanoid(d.body, d.plants, d.name, { colors, style: d.style });
+    const input = designInput(d);
+    const r1 = exportCreature(input, d.name);
     exported = r1;
-    const r2 = opts.repeat === false ? null : exportHumanoid(d.body, d.plants, d.name, { colors, style: d.style });
+    const r2 = opts.repeat === false ? null : exportCreature(input, d.name);
     const tris = (r1.mesh.indices.length / 3).toLocaleString();
     // 조각 방식은 부품마다 따로 떨어진 조각이 정상입니다.
     if (d.style === 'lowpolyPieces') add('mesh', '조각', [], `조각 메시 ${r1.components}덩어리, 삼각형 ${tris}개(정점 ${(r1.mesh.positions.length / 3).toLocaleString()}개)`, true);
     else add('mesh', '한 덩어리', r1.components === 1 ? [] : [`내보낸 메시가 ${r1.components}덩어리입니다.`], `덩어리 1, 삼각형 ${tris}개, 부피 ${(r1.volumeM3 * 1000).toFixed(1)}L`);
-    const mf = meshFingerGaps(r1.mesh, b.skeleton);
-    add('meshFingers', '메시 손가락 틈', mf.fused.map((x) => `내보낸 메시에서 ${x}가 붙었습니다.`), `${mf.total - mf.fused.length}/${mf.total} 틈 있음`);
+    if (humanoid) {
+      const mf = meshFingerGaps(r1.mesh, b.skeleton);
+      add('meshFingers', '메시 손가락 틈', mf.fused.map((x) => `내보낸 메시에서 ${x}가 붙었습니다.`), `${mf.total - mf.fused.length}/${mf.total} 틈 있음`);
+    }
     const glbR: string[] = [];
     for (const v of r1.variants) {
       const g = glbWeightCheck(v.glb);
       if (g) glbR.push(`${v.fileName}: ${g}`);
     }
-    add('glb', 'GLB 웨이트', glbR, `두 판(보조 본 있음·없음) 모두 웨이트 합 1, 본 번호 정상`);
+    add('glb', 'GLB 웨이트', glbR, humanoid ? '두 판(보조 본 있음·없음) 모두 웨이트 합 1, 본 번호 정상' : '웨이트 합 1, 본 번호 정상');
     if (r2) {
       const same = r1.variants.every((v, i) => createHashLike(v.glb) === createHashLike(r2.variants[i].glb));
       add('determinism', '결정성', same ? [] : ['같은 설계로 두 번 내보낸 GLB가 다릅니다.'], '두 번 내보낸 GLB 해시가 같음');
     }
-    const v0 = r1.variants.find((v) => v.helpers)!;
-    const sk = buildFromDesign(d, true).skeleton;
-    const jv = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `${JOINT_TESTS[k].label} ${JOINT_TESTS[k].maxDeg}° LBS ${(measureJoint(r1.mesh, v0.skin, sk, k).lbs.ratio * 100).toFixed(1)}%`);
-    add('joints', '관절 부피(참고)', [], d.style === 'lowpolyPieces' ? '조각 방식은 본에 100% 붙어 관절이 찌그러지지 않습니다(조각끼리 겹쳐 틈을 가림).' : jv.join(', '), true);
+    if (humanoid) {
+      const v0 = r1.variants.find((v) => v.helpers)!;
+      const sk = buildFromDesign(d, true).skeleton;
+      const jv = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `${JOINT_TESTS[k].label} ${JOINT_TESTS[k].maxDeg}° LBS ${(measureJoint(r1.mesh, v0.skin, sk, k).lbs.ratio * 100).toFixed(1)}%`);
+      add('joints', '관절 부피(참고)', [], d.style === 'lowpolyPieces' ? '조각 방식은 본에 100% 붙어 관절이 찌그러지지 않습니다(조각끼리 겹쳐 틈을 가림).' : jv.join(', '), true);
+    }
+    add('mass', '질량·크기(참고)', [], `${r1.massKg.toFixed(2)}kg(물 밀도 가정), 크기 ${r1.sizeM.map((x) => (x * 100).toFixed(0)).join('×')}cm, 질량 중심 높이 ${(r1.centerOfMass[1] * 100).toFixed(1)}cm`, true);
   }
   return done(d);
 }
@@ -196,7 +213,7 @@ function glbWeightCheck(bytes: Uint8Array): string {
 /** 사람이 읽는 보고서(Markdown) */
 export function formatReport(r: CheckReport): string {
   const lines = [
-    `## ${r.ok ? '통과' : '반려'}: ${r.name ?? '(이름 없음)'}${r.heightCm ? ` · 키 ${r.heightCm}cm` : ''} · ${r.level === 'full' ? '전체' : '빠른'} 검사 ${r.seconds.toFixed(1)}초`,
+    `## ${r.ok ? '통과' : '반려'}: ${r.name ?? '(이름 없음)'}${r.heightCm ? ` · ${r.design && r.design.template !== 'humanoid' ? '높이' : '키'} ${r.heightCm}cm` : ''} · ${r.level === 'full' ? '전체' : '빠른'} 검사 ${r.seconds.toFixed(1)}초`,
     '',
     '| 검사 | 결과 | 내용 |',
     '|---|---|---|',

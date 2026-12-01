@@ -26,10 +26,11 @@ const steps: Step[] = [
   { id: 'export', name: 'GLB 내보내기', ...pair(tsx('scripts/export.ts')), out: 'export.md' },
   ...readdirSync('designs').filter((f) => f.endsWith('.json')).map((f) => ({ id: `design-${f}`, name: `설계 ${f}`, ...pair(tsx('scripts/design.ts', 'check', `designs/${f}`)), out: `design-${f.replace('.json', '')}.md` })),
   ...(['lowpolyPieces', 'lowpolyJoined'] as const).map((st) => ({ id: `sprites-${st}`, name: `스프라이트 ${st}`, ...pair(tsx('scripts/sprites.ts', 'designs/Planted.json', '--style', st, '--out', `out/sprites-${st}`)), out: `sprites-${st}.txt` })),
+  { id: 'sprites-creatures', name: '스프라이트 비사람형(거미·문어)', ...pair(tsx('scripts/sprites.ts', 'designs/Spider.json', '--style', 'lowpolyPieces', '--out', 'out/sprites-creatures')), out: 'sprites-creatures.txt', after: () => { spawnSync(process.execPath, ['--import', 'tsx', 'scripts/sprites.ts', 'designs/Octopus.json', '--out', 'out/sprites-creatures'], { stdio: 'ignore' }); } },
 ];
 if (existsSync(BLENDER)) {
   steps.push(
-    { id: 'blender-glb', name: 'Blender 불러오기', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/verify_glb.py', '--', 'out/Humanoid.glb', 'out/Humanoid_noHelpers.glb', 'out/HumanoidPlanted.glb', 'out/PiecesPlanted.glb', 'out/PiecesPlanted_noHelpers.glb', 'out/JoinedPlanted.glb', 'out/JoinedPlanted_noHelpers.glb'], out: 'blender-glb.txt', optional: true },
+    { id: 'blender-glb', name: 'Blender 불러오기', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/verify_glb.py', '--', 'out/Humanoid.glb', 'out/Humanoid_noHelpers.glb', 'out/HumanoidPlanted.glb', 'out/PiecesPlanted.glb', 'out/PiecesPlanted_noHelpers.glb', 'out/JoinedPlanted.glb', 'out/JoinedPlanted_noHelpers.glb', 'out/Snake.glb', 'out/Tentacle.glb', 'out/Octopus.glb', 'out/OctopusPieces.glb', 'out/Starfish.glb', 'out/Spider.glb', 'out/Dog.glb', 'out/Fish.glb', 'out/Antler.glb'], out: 'blender-glb.txt', optional: true },
     { id: 'blender-ik', name: 'Blender IK 타깃', cmd: BLENDER, args: ['--background', '--factory-startup', '--python', 'scripts/blender/check_ik.py', '--', 'out/Humanoid.glb'], out: 'blender-ik.txt', optional: true },
   );
 }

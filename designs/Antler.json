@@ -1,0 +1,22 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Antler",
+  "template": "branch",
+  "style": "clay",
+  "helpers": false,
+  "body": {
+    "branches": 3,
+    "depth": 3,
+    "length": 0.6,
+    "lengthRatio": 0.72,
+    "radius": 0.06,
+    "radiusRatio": 0.62,
+    "spread": 38
+  },
+  "palette": {
+    "body": "#8a6a4f",
+    "accent": "#9fc27a"
+  },
+  "plants": []
+}

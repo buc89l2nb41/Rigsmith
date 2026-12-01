@@ -1,0 +1,21 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Fish",
+  "template": "spineWave",
+  "style": "clay",
+  "helpers": false,
+  "body": {
+    "segments": 8,
+    "length": 0.6,
+    "bodyHeight": 0.17,
+    "bodyWidth": 0.075,
+    "tailFin": 1,
+    "pectoralFin": 0.6
+  },
+  "palette": {
+    "body": "#5b86a8",
+    "accent": "#e6d6a2"
+  },
+  "plants": []
+}

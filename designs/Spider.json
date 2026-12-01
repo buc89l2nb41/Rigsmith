@@ -1,0 +1,25 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Spider",
+  "template": "legs",
+  "style": "clay",
+  "helpers": false,
+  "body": {
+    "legPairs": 4,
+    "legSegments": 3,
+    "legLength": 0.42,
+    "legRadius": 0.012,
+    "bodyLength": 0.2,
+    "bodyRadius": 0.075,
+    "rideHeight": 0.42,
+    "abdomen": 1.35,
+    "headSize": 0.6,
+    "legStyle": 0
+  },
+  "palette": {
+    "body": "#4a4250",
+    "accent": "#b08a5a"
+  },
+  "plants": []
+}

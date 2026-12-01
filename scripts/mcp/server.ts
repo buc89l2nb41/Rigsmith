@@ -9,9 +9,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { checkDesign, formatReport } from '../../src/core/checks/index.ts';
-import { type Design, defaultDesign, designSchemaText, hexToRgb, parseDesign, serializeDesign } from '../../src/core/design.ts';
-import { exportHumanoid } from '../../src/core/export.ts';
-import { humanoidHeight } from '../../src/core/humanoid.ts';
+import { defaultDesign, designFraming, designInput, designSchemaText, parseDesign, serializeDesign } from '../../src/core/design.ts';
+import { exportCreature } from '../../src/core/export.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const LIB = join(ROOT, 'library');
@@ -23,7 +22,6 @@ function log(entry: Record<string, unknown>) {
 }
 
 const designArg = z.union([z.string(), z.record(z.string(), z.unknown())]).describe('설계 JSON(객체 또는 문자열). 형식은 rigsmith_schema 참고');
-const colorsOf = (d: Design) => ({ skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) });
 
 // ---- 그림: Vite 개발 서버 + headless Chrome(GPU). 처음 부를 때 띄웁니다. ----
 let renderCtx: Promise<{ page: import('playwright-core').Page }> | null = null;
@@ -76,18 +74,19 @@ server.registerTool('rigsmith_render', {
   const d = p.design;
   const { page } = await getRenderer();
   const v = VIEWS[view ?? 'three-quarter'];
-  const h = humanoidHeight(d.body);
+  const f = designFraming(d);
+  const h = f.height;
   await page.evaluate((s) => (window as any).rigsmithBench.shot(s), {
-    params: d.body, planted: d.plants, colors: colorsOf(d), helpers: d.helpers, style: d.style, mode: mode ?? 'surface', bone, skeleton: false,
-    yaw: v.yaw, pitch: v.pitch, distance: Math.max(2.4, h * 1.9), target: [0, h * 0.52, 0],
+    design: d, mode: mode ?? 'surface', bone, skeleton: false,
+    yaw: v.yaw, pitch: v.pitch, distance: f.distance, target: f.target,
   });
   const png = await page.locator('#view').screenshot();
   log({ tool: 'render', name: d.name, view: view ?? 'three-quarter', mode: mode ?? 'surface' });
-  return { content: [{ type: 'image', data: Buffer.from(png).toString('base64'), mimeType: 'image/png' }, { type: 'text', text: `${d.name} · 키 ${(h * 100).toFixed(1)}cm · ${view ?? 'three-quarter'}` }] };
+  return { content: [{ type: 'image', data: Buffer.from(png).toString('base64'), mimeType: 'image/png' }, { type: 'text', text: `${d.name} · ${d.template} · 높이 ${(h * 100).toFixed(1)}cm · ${view ?? 'three-quarter'}` }] };
 });
 
 server.registerTool('rigsmith_save', {
-  description: '설계를 전체 검사하고(30~70초, 몸이 크거나 사슬이 많을수록 김), 통과하면 library/<이름>/에 설계 JSON, GLB 두 판(보조 본 있음·없음), 스프라이트 시트(PNG + JSON, 8방향 걷기·숨쉬기), 검사 보고서를 저장합니다. 반려되면 저장하지 않습니다.',
+  description: '설계를 전체 검사하고(30~70초, 몸이 크거나 사슬이 많을수록 김), 통과하면 library/<이름>/에 설계 JSON, GLB(사람형은 보조 본 있음·없음 두 판), 스프라이트 시트(PNG + JSON, 8방향 × 틀의 클립), 검사 보고서를 저장합니다. 반려되면 저장하지 않습니다.',
   inputSchema: { design: designArg },
 }, async ({ design }) => {
   const r = checkDesign(design, 'full', { repeat: false });
@@ -98,7 +97,7 @@ server.registerTool('rigsmith_save', {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${d.name}.json`), serializeDesign(d));
   writeFileSync(join(dir, 'report.md'), formatReport(r) + '\n');
-  const ex = r.exported ?? exportHumanoid(d.body, d.plants, d.name, { colors: colorsOf(d), style: d.style });
+  const ex = r.exported ?? exportCreature(designInput(d), d.name);
   for (const v of ex.variants) writeFileSync(join(dir, v.fileName), v.glb);
   // 스프라이트 시트: GLB와 같은 메시·클립을 8방향 정사영으로(그림 도구와 같은 headless Chrome)
   const { page } = await getRenderer();

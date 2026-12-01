@@ -1,0 +1,23 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "Octopus",
+  "template": "radial",
+  "style": "clay",
+  "helpers": false,
+  "body": {
+    "arms": 8,
+    "armSegments": 8,
+    "armLength": 0.55,
+    "armRadius": 0.032,
+    "taper": 0.75,
+    "bodyRadius": 0.13,
+    "mantleHeight": 1.5,
+    "droop": 0.7
+  },
+  "palette": {
+    "body": "#c4615a",
+    "accent": "#f0c3a6"
+  },
+  "plants": []
+}

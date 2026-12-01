@@ -1,21 +1,24 @@
 // 내보내기 + 검사. 기본 사람형과 심은 본 예시를 out/에 GLB 두 판(보조 본 있음·없음)씩 냅니다.
-// 클레이 3가지 + 도형풍(조각·이은) 2가지 체형. 문제가 하나라도 있으면 종료 코드 1입니다.
+// 사람형: 클레이 3가지 + 도형풍(조각·이은) 2가지 체형. 비사람형 틀 5가지는 클레이로, 문어는 조각으로도. 문제가 하나라도 있으면 종료 코드 1입니다.
 // 검사: GLB를 다시 읽어 웨이트 합·본 번호·클립 수를 보고, 같은 입력으로 두 번 내보내 해시를 비교합니다.
 // 메시 손가락 틈: 이웃 손가락 가운데를 잇는 선분이 메시 표면을 몇 번 지나는지 셉니다(2번 이상이면 틈이 있음).
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXAMPLE_BODIES, EXAMPLE_PLANTS } from '../src/core/examples.ts';
-import { exportHumanoid } from '../src/core/export.ts';
+import { exportCreature } from '../src/core/export.ts';
+import type { Params, TemplateId } from '../src/core/creature.ts';
+import { buildCreature, defaultParams, templateOf } from '../src/core/templates/index.ts';
+import { colorsOf, defaultDesign } from '../src/core/design.ts';
 import { readGlb } from '../src/core/glb.ts';
-import { DEFAULT_HUMANOID, FINGERS, type HumanoidParams, buildHumanoid } from '../src/core/humanoid.ts';
+import { DEFAULT_HUMANOID, FINGERS, type HumanoidParams } from '../src/core/humanoid.ts';
 import { type Vec3, v3 } from '../src/core/math.ts';
 import type { Mesh } from '../src/core/mesh.ts';
 import type { PlantSpec } from '../src/core/planted.ts';
 import type { Style } from '../src/core/lowpoly.ts';
 
 const OUT = join(process.cwd(), 'out');
-const CASES: { name: string; params: Partial<HumanoidParams>; planted: PlantSpec[]; style?: Style }[] = [
+const CASES: { name: string; template?: TemplateId; params: Partial<HumanoidParams> | Params; planted: PlantSpec[]; style?: Style }[] = [
   { name: 'Humanoid', params: {}, planted: [] },
   { name: 'HumanoidPlanted', params: {}, planted: EXAMPLE_PLANTS },
   { name: 'Stocky', params: EXAMPLE_BODIES[1].params, planted: [] },
@@ -23,6 +26,15 @@ const CASES: { name: string; params: Partial<HumanoidParams>; planted: PlantSpec
   { name: 'PiecesStocky', params: EXAMPLE_BODIES[1].params, planted: [], style: 'lowpolyPieces' },
   { name: 'JoinedPlanted', params: {}, planted: EXAMPLE_PLANTS, style: 'lowpolyJoined' },
   { name: 'JoinedStocky', params: EXAMPLE_BODIES[1].params, planted: [], style: 'lowpolyJoined' },
+  { name: 'Snake', template: 'chain', params: {}, planted: [] },
+  { name: 'Tentacle', template: 'chain', params: { upright: 1, headSize: 0, length: 1.2, radius: 0.06 }, planted: [] },
+  { name: 'Octopus', template: 'radial', params: {}, planted: [] },
+  { name: 'OctopusPieces', template: 'radial', params: {}, planted: [], style: 'lowpolyPieces' },
+  { name: 'Starfish', template: 'radial', params: { arms: 5, mantleHeight: 0, armLength: 0.25, armRadius: 0.035, bodyRadius: 0.09, droop: 0, armSegments: 4 }, planted: [] },
+  { name: 'Spider', template: 'legs', params: {}, planted: [] },
+  { name: 'Dog', template: 'legs', params: { legPairs: 2, legSegments: 3, legStyle: 1, legLength: 0.5, legRadius: 0.03, bodyLength: 0.6, bodyRadius: 0.14, rideHeight: 0.75, abdomen: 0, headSize: 0.9 }, planted: [] },
+  { name: 'Fish', template: 'spineWave', params: {}, planted: [] },
+  { name: 'Antler', template: 'branch', params: {}, planted: [] },
 ];
 let failed = 0;
 
@@ -89,21 +101,28 @@ lines.push('| 설계 | 판 | 파일 | 크기 | 본 | 정점 | 삼각형 | 웨이
 lines.push('|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
 const meshLines: string[] = [];
 for (const c of CASES) {
-  const p = { ...DEFAULT_HUMANOID, ...c.params };
-  const r1 = exportHumanoid(p, c.planted, c.name, { style: c.style });
-  const r2 = exportHumanoid(p, c.planted, c.name, { style: c.style });
-  // 메시 손가락 틈
-  const sk = buildHumanoid(p, c.planted).skeleton;
-  const byName = new Map(sk.bones.map((b) => [b.name, b]));
-  const mid = (n: string): Vec3 => v3.scale(v3.add(byName.get(n)!.head, byName.get(n)!.tail), 0.5);
+  const template = c.template ?? 'humanoid';
+  const p = { ...(template === 'humanoid' ? DEFAULT_HUMANOID : defaultParams(templateOf(template))), ...c.params } as unknown as Params;
+  const colors = colorsOf(defaultDesign('X', template));
+  const bad = templateOf(template).validate?.(p) ?? [];
+  if (bad.length) { console.error(`${c.name}: ${bad.join(' ')}`); failed++; continue; }
+  const input = { template, params: p, plants: c.planted, colors, style: c.style };
+  const r1 = exportCreature(input, c.name);
+  const r2 = exportCreature(input, c.name);
+  // 메시 손가락 틈(사람형만)
   let fused = 0, pairs = 0;
-  for (const side of ['Left', 'Right']) for (let i = 1; i < FINGERS.length - 1; i++) for (const ph of ['Proximal', 'Intermediate', 'Distal']) {
-    pairs++;
-    if (segmentCrossings(r1.mesh, mid(`${side}${FINGERS[i]}${ph}`), mid(`${side}${FINGERS[i + 1]}${ph}`)) < 2) fused++;
+  if (template === 'humanoid') {
+    const sk = buildCreature('humanoid', p, c.planted, colors).skeleton;
+    const byName = new Map(sk.bones.map((b) => [b.name, b]));
+    const mid = (n: string): Vec3 => v3.scale(v3.add(byName.get(n)!.head, byName.get(n)!.tail), 0.5);
+    for (const side of ['Left', 'Right']) for (let i = 1; i < FINGERS.length - 1; i++) for (const ph of ['Proximal', 'Intermediate', 'Distal']) {
+      pairs++;
+      if (segmentCrossings(r1.mesh, mid(`${side}${FINGERS[i]}${ph}`), mid(`${side}${FINGERS[i + 1]}${ph}`)) < 2) fused++;
+    }
   }
   // 조각 방식은 부품마다 떨어진 조각이 정상입니다.
   if (fused || (c.style !== 'lowpolyPieces' && r1.components !== 1)) failed++;
-  meshLines.push(`| ${c.name} | ${r1.style} | ${(r1.cell * 1000).toFixed(1)}mm | ${r1.rawTriangles.toLocaleString()} | ${(r1.mesh.indices.length / 3).toLocaleString()} | ${r1.components} | ${(r1.volumeM3 * 1000).toFixed(1)}L | ${pairs - fused}/${pairs} | ${Object.entries(r1.timings).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(', ')} |`);
+  meshLines.push(`| ${c.name} | ${template} · ${r1.style} | ${r1.massKg.toFixed(2)}kg | ${(r1.cell * 1000).toFixed(1)}mm | ${r1.rawTriangles.toLocaleString()} | ${(r1.mesh.indices.length / 3).toLocaleString()} | ${r1.components} | ${(r1.volumeM3 * 1000).toFixed(1)}L | ${pairs ? `${pairs - fused}/${pairs}` : '—'} | ${Object.entries(r1.timings).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(', ')} |`);
   for (let v = 0; v < r1.variants.length; v++) {
     const a = r1.variants[v], b = r2.variants[v];
     writeFileSync(join(OUT, a.fileName), a.glb);
@@ -115,8 +134,8 @@ for (const c of CASES) {
   }
 }
 lines.push('\n## 메시\n');
-lines.push('| 설계 | 스타일 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |');
-lines.push('|---|---|---:|---:|---:|---:|---:|---:|---|');
+lines.push('| 설계 | 틀 · 스타일 | 질량 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |');
+lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---|');
 lines.push(...meshLines);
 lines.push('', '조각 방식은 부품마다 따로 떨어진 조각이라 덩어리가 여럿이고, 부피는 겹친 조각 부피의 합입니다. "뽑은 삼각형"은 만든 그대로의 수입니다.');
 lines.push('', failed ? `**문제 ${failed}건**` : '문제 없음');

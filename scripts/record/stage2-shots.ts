@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { parseDesign } from '../../src/core/design.ts';
-import { humanoidHeight } from '../../src/core/humanoid.ts';
+import { designFraming } from '../../src/core/design.ts';
 
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const IMG = join(process.cwd(), 'docs', 'images');
@@ -19,16 +19,14 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true }
 const page = await browser.newPage({ viewport: { width: 1500, height: 600 }, deviceScaleFactor: 1 });
 await page.goto((server.resolvedUrls?.local[0] ?? 'http://localhost:5192/') + '?render');
 await page.waitForFunction(() => 'rigsmithBench' in window, null, { timeout: 60000 });
-const h = humanoidHeight(d.body);
-const { hexToRgb } = await import('../../src/core/design.ts');
-const colors = { skin: hexToRgb(d.palette.skin), shirt: hexToRgb(d.palette.shirt), pants: hexToRgb(d.palette.pants), shoes: hexToRgb(d.palette.shoes) };
+const h = designFraming(d).height;
 
 // 그림 3장을 한 장으로: 각 스타일을 500×600 화면에 찍어 붙입니다.
 await page.setViewportSize({ width: 500, height: 600 });
 const shots: Buffer[] = [];
 for (const style of ['clay', 'lowpolyPieces', 'lowpolyJoined']) {
   await page.evaluate((s) => (window as any).rigsmithBench.shot(s), {
-    params: d.body, planted: d.plants, colors, helpers: true, style, motion: 'walk', time: 4.3, skeleton: false,
+    design: { ...d, style }, motion: 'walk', time: 4.3, skeleton: false,
     yaw: 0.6, pitch: 0.12, distance: h * 1.75, target: [0, h * 0.5, 0],
   });
   shots.push(await page.locator('#view').screenshot());

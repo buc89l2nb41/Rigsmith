@@ -142,7 +142,7 @@ export class MotionRig {
   }
 
   /** 심은 사슬: 고정 회전은 바로, 흔들림은 사슬 물리로 */
-  private applyPlants(pose: Pose, t: number, H: number) {
+  applyPlants(pose: Pose, t: number, H: number) {
     for (const s of this.plants) {
       const names = plantBoneNames(s);
       if (!names.every((n) => this.idx.has(n))) continue;

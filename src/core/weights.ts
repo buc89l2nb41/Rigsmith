@@ -128,7 +128,12 @@ export function lineageTable(sk: Skeleton): (a: number, b: number) => boolean {
   sk.bones.forEach((b, i) => {
     for (let p = b.parent; p !== null; p = sk.bones[idx.get(p)!].parent) ancestors[i].add(idx.get(p)!);
   });
-  return (a, b) => a === b || ancestors[a].has(b) || ancestors[b].has(a);
+  // 같은 점에서 갈라지는 형제 본(가지 틀의 갈래)은 갈래 자리에서 웨이트가 섞이는 것이 정상이라 같은 줄로 봅니다.
+  const fork = (a: number, b: number) => {
+    const x = sk.bones[a], y = sk.bones[b];
+    return x.parent !== null && x.parent === y.parent && Math.hypot(x.head[0] - y.head[0], x.head[1] - y.head[1], x.head[2] - y.head[2]) < 1e-6;
+  };
+  return (a, b) => a === b || ancestors[a].has(b) || ancestors[b].has(a) || fork(a, b);
 }
 
 export interface HelperTriple { parent: number; child: number; helper: number }

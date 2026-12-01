@@ -12,3 +12,4 @@
 {"time":"2026-11-29T12:37:24.207Z","tool":"check","name":"MinerThickHands","level":"fast","ok":false,"reasons":["[손가락 분리] LeftThumb와 LeftIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다. RightThumb와 RightIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다."],"seconds":1.6730125000000116}
 {"time":"2026-11-29T12:37:30.332Z","tool":"check","name":"MinerThickHands","level":"fast","ok":false,"reasons":["[손가락 분리] LeftThumb와 LeftIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다. RightThumb와 RightIndex 사이 틈(Distal↔축) 3.9mm가 격자 2칸(6.3mm)보다 좁습니다."],"seconds":1.7087948000000033}
 {"time":"2026-11-29T12:37:37.833Z","tool":"check","name":"MinerThickHands","level":"fast","ok":true,"reasons":[],"seconds":1.7489071000000114}
+{"time":"2026-12-01T01:01:13.463Z","tool":"check","name":"PhotoTest","level":"fast","ok":true,"reasons":[],"seconds":1.7242026999997906}

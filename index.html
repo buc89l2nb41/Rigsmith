@@ -13,6 +13,7 @@
   <aside id="panel">
     <h1>Rigsmith</h1>
     <p class="sub" id="subTitle">사람형 · 클레이</p>
+    <label>틀 <select id="template"></select></label>
     <div class="seg" id="styleSeg">
       <button data-style="clay" class="on">클레이</button>
       <button data-style="lowpolyPieces">도형풍 조각</button>
@@ -27,13 +28,11 @@
     <label>본 <select id="bone"></select></label>
     <p class="hint">몸을 클릭하면 그 자리를 가장 많이 움직이는 본이 골라집니다.</p>
     <h2>움직임</h2>
-    <div class="seg" id="motion">
-      <button data-m="still" class="on">정지</button>
-      <button data-m="breathe">숨쉬기</button>
-      <button data-m="walk">걷기</button>
-    </div>
-    <label>팔 내리기 <output id="armsOut"></output>
+    <div class="seg" id="motion"></div>
+    <button id="ballBtn" class="wide">공 떨어뜨리기 (촉수·팔이 피해 휨)</button>
+    <label id="armsRow">팔 내리기 <output id="armsOut"></output>
       <input id="arms" type="range" min="0" max="1" step="0.05" value="0" /></label>
+    <div id="cmpSection">
     <h2>관절 비교 (LBS · DQS)</h2>
     <button id="cmpToggle" class="wide">메시를 뽑아 비교 화면 켜기</button>
     <label class="check"><input id="helpers" type="checkbox" checked /> 관절 보조 본 (절반 회전)</label>
@@ -41,6 +40,7 @@
     <label>굽힘 <output id="cmpAmtOut"></output>
       <input id="cmpAmt" type="range" min="0" max="1" step="0.01" value="1" /></label>
     <dl id="cmpStats" class="mini"></dl>
+    </div>
     <h2>본 심기</h2>
     <button id="plantAdd" class="wide" disabled>고른 자리에 본 사슬 더하기</button>
     <p class="hint">몸을 클릭해 자리를 고른 뒤 누릅니다. 분홍 사슬의 끝점을 끌면 방향과 길이가 바뀝니다.</p>
@@ -56,21 +56,16 @@
     <input id="designFile" type="file" accept=".json,application/json" hidden />
     <dl id="checkStats" class="mini"></dl>
     <h2>내보내기</h2>
-    <button id="exportBtn" class="wide">GLB 내보내기 (보조 본 있음·없음 두 파일)</button>
+    <button id="exportBtn" class="wide">GLB 내보내기</button>
     <p class="hint">보조 본 있는 판: 툴이 구운 클립·Morphysics용. 없는 판: 엔진에서 다른 사람형 클립을 옮겨 붙일 때.</p>
     <dl id="exportStats" class="mini"></dl>
     <button id="spriteBtn" class="wide">스프라이트 시트 (PNG + JSON)</button>
     <p class="hint">GLB와 같은 메시·걷기·숨쉬기 클립을 8방향에서 정사영으로 그립니다. 배경은 투명합니다.</p>
     <dl id="spriteStats" class="mini"></dl>
-    <h2>비율</h2>
+    <h2>모양</h2>
     <div id="params"></div>
     <h2>재질</h2>
-    <div class="colors">
-      <label>피부 <input id="colSkin" type="color" /></label>
-      <label>상의 <input id="colShirt" type="color" /></label>
-      <label>하의 <input id="colPants" type="color" /></label>
-      <label>신발 <input id="colShoes" type="color" /></label>
-    </div>
+    <div class="colors" id="colors"></div>
     <label>렌더 배율 <output id="scaleOut"></output>
       <input id="scale" type="range" min="0.4" max="1" step="0.05" value="0.75" /></label>
     <p class="hint">낮추면 빨라지고 조금 흐려집니다. 화면 미리보기에만 쓰이고 GLB와는 상관없습니다.</p>

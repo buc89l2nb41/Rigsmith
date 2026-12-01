@@ -4,15 +4,14 @@
 import { bakeClip } from '../core/export.ts';
 import { type Quat, type Vec3, quatConj, quatMul, quatNorm, quatRotate, v3 } from '../core/math.ts';
 import type { Mesh } from '../core/mesh.ts';
-import type { MotionMode } from '../core/motion.ts';
-import type { PlantSpec } from '../core/planted.ts';
+import type { Animator, ClipDef } from '../core/creature.ts';
 import type { RigidXf } from '../core/pose.ts';
 import type { Skeleton } from '../core/skeleton.ts';
 import type { SkinData } from '../core/skinning.ts';
 import type { MeshView } from './meshView.ts';
 import { type Camera, cameraBasis } from './raymarch.ts';
 
-export interface SpriteClip { name: string; mode: MotionMode; period: number; frames: number }
+export interface SpriteClip { name: string; mode: string; period: number; frames: number }
 export interface SpriteOptions {
   /** 칸 한 변(픽셀) */
   cell: number;
@@ -20,7 +19,8 @@ export interface SpriteOptions {
   directions: 4 | 8;
   /** 내려다보는 각(도). 0이면 정면 수평 */
   pitchDeg: number;
-  clips: SpriteClip[];
+  /** 생략하면 틀의 구울 클립을 씁니다(주기 1.5초 이하는 8프레임, 그보다 길면 6프레임) */
+  clips?: SpriteClip[];
   /** 가장자리를 부드럽게: 이 배수로 그린 뒤 줄입니다 */
   supersample: number;
 }
@@ -29,10 +29,6 @@ export const DEFAULT_SPRITE_OPTIONS: SpriteOptions = {
   cell: 128,
   directions: 8,
   pitchDeg: 20,
-  clips: [
-    { name: 'Walk', mode: 'walk', period: 1.1, frames: 8 },
-    { name: 'Breathe', mode: 'breathe', period: 4, frames: 6 },
-  ],
   supersample: 2,
 };
 
@@ -67,14 +63,15 @@ function skinFromFrame(sk: Skeleton, worldRot: Quat[], heads: Vec3[]): RigidXf[]
 export function renderSpriteSheet(
   gl: WebGL2RenderingContext,
   view: MeshView,
-  input: { name: string; style: string; skeleton: Skeleton; plants: PlantSpec[]; height: number; mesh: Mesh; skin: SkinData; colors: Float32Array },
+  input: { name: string; style: string; skeleton: Skeleton; animator: () => Animator; clips: ClipDef[]; mesh: Mesh; skin: SkinData; colors: Float32Array },
   opt: SpriteOptions = DEFAULT_SPRITE_OPTIONS,
 ): { canvas: HTMLCanvasElement; meta: SpriteMeta } {
   const ss = Math.max(1, Math.round(opt.supersample));
   const big = opt.cell * ss;
   const dirs = (opt.directions === 4 ? [0, 2, 4, 6] : [0, 1, 2, 3, 4, 5, 6, 7]).map((k) => ({ name: DIR8[k], yawDeg: k * 45 }));
-  const cols = Math.max(...opt.clips.map((c) => c.frames));
-  const rowsN = opt.clips.length * dirs.length;
+  const clips: SpriteClip[] = opt.clips ?? input.clips.map((c) => ({ ...c, frames: c.period <= 1.5 ? 8 : 6 }));
+  const cols = Math.max(...clips.map((c) => c.frames));
+  const rowsN = clips.length * dirs.length;
   const sheet = document.createElement('canvas');
   sheet.width = cols * opt.cell;
   sheet.height = rowsN * opt.cell;
@@ -86,11 +83,13 @@ export function renderSpriteSheet(
   tmp.height = big;
   const tctx = tmp.getContext('2d')!;
 
-  // 화면 틀: 키 H에 맞춘 고정 정사영. 모든 칸이 같은 틀이라 바닥점이 같은 픽셀에 옵니다.
-  const H = input.height;
-  const half = H * 0.6;
+  // 화면 틀: 몸 크기에 맞춘 고정 정사영. 모든 칸이 같은 틀이라 바닥점(원점)이 같은 픽셀에 옵니다.
+  const P = input.mesh.positions;
+  let ext = 0, H = 0;
+  for (let i = 0; i < P.length; i += 3) { ext = Math.max(ext, Math.abs(P[i]), Math.abs(P[i + 2])); H = Math.max(H, P[i + 1]); }
+  const half = Math.max(H * 0.6, ext * 1.1);
   const pitch = (opt.pitchDeg * Math.PI) / 180;
-  const target: Vec3 = [0, H * 0.5, 0];
+  const target: Vec3 = [0, Math.min(H * 0.5, half * 0.8), 0];
 
   // 오프스크린 프레임버퍼
   const fb = gl.createFramebuffer()!;
@@ -119,9 +118,9 @@ export function renderSpriteSheet(
     meta.pivot = { x: opt.cell / 2, y: Math.round((0.5 - y / (2 * half)) * opt.cell * 100) / 100 };
   }
   let row = 0;
-  for (const clip of opt.clips) {
+  for (const clip of clips) {
     const fps = clip.frames / clip.period;
-    const baked = bakeClip(input.skeleton, input.plants, H, clip.mode, clip.period, fps, clip.name);
+    const baked = bakeClip(input.skeleton, input.animator, clip.mode, clip.period, fps, clip.name);
     meta.clips.push({ name: clip.name, fps: Math.round(fps * 1000) / 1000, frames: clip.frames, loop: true, rowStart: row });
     for (const d of dirs) {
       const cam: Camera = { target, yaw: (d.yawDeg * Math.PI) / 180, pitch, distance: 10, fovY: 0.75 };
