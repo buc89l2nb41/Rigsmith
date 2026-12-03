@@ -1,5 +1,5 @@
 // Rigsmith MakerHub 플러그인: stdio MCP 서버(약속 contract 1). 포트를 열지 않습니다.
-// 도구 8개(모두 무료): design_schema, check_design, render_design, export_glb, export_sprites, generation_guide, import_mesh, photo_to_design
+// 도구 7개(모두 무료): design_schema, check_design, render_design, export_glb, export_sprites, generation_guide, import_mesh
 // 규칙: 스키마에 .default()를 쓰지 않습니다(기본값은 코드에서 채움). 표준 출력에는 MCP 메시지만 씁니다(기록은 log()).
 // 무거운 계산은 워커 스레드(tasks.ts)에서 돌리고, 취소하면 스레드를 끊습니다.
 // 그림은 빌드된 화면(dist/)을 headless Chrome이 읽게 하되, 요청을 가로채 파일로 넘겨 포트를 열지 않습니다.
@@ -13,7 +13,6 @@ import { HUB_MODE, OUTPUT_DIR, PluginError, log, runJob } from './hub.ts';
 import type { Extra, Job } from './hub.ts';
 import { defaultDesign, designFraming, designSchemaText, parseDesign, serializeDesign } from '../src/core/design.ts';
 import { generationGuide } from '../src/core/genPrompt.ts';
-import { cutoutBackground, ensureTrellis, runTrellis } from '../scripts/lib/generated-pipeline.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const server = new McpServer({ name: 'rigsmith', version: '0.1.0' });
@@ -187,7 +186,7 @@ server.registerTool('generation_guide', {
   return { files: [...job.files] };
 }));
 
-// ---------- import_mesh / photo_to_design (생성 메시) ----------
+// ---------- import_mesh (생성 메시) ----------
 /** 입력 파일 경로: 절대 경로 또는 Rigsmith 폴더 기준 */
 function inputFile(p: string, what: string): string {
   const f = path.isAbsolute(p) ? p : path.resolve(ROOT, p);
@@ -221,51 +220,6 @@ server.registerTool('import_mesh', {
   await job.progress(0, 1, '다시 뽑고 뼈대를 맞추는 중입니다(10~30초)');
   await runImport(job, glb, args);
   await job.progress(1, 1, '끝났습니다');
-  return { files: [...job.files] };
-}));
-
-const photoShape = {
-  image_path: z.string().describe('사진 경로(PNG·JPEG·WebP). 절대 경로 또는 Rigsmith 폴더 기준. 단색·밝은 배경이면 배경을 지웁니다(투명 PNG면 그대로)'),
-  name: nameField,
-  base_design: baseField,
-  faces: z.number().int().min(10000).max(300000).optional().describe('TRELLIS가 낼 면 수. 기본 50000'),
-  resolution: z.enum(['512', '1024']).optional().describe('TRELLIS 해상도. 기본 512(8GB 그래픽카드)'),
-  close: z.number().int().min(0).max(6).optional().describe('표면 구멍 메우기 칸 수. 기본 2'),
-  keep_server: z.boolean().optional().describe('true면 끝난 뒤 TRELLIS 서버를 끄지 않습니다(이어서 여러 장 만들 때). 기본 false'),
-};
-server.registerTool('photo_to_design', {
-  title: '사진으로 캐릭터 만들기',
-  description: '사진 한 장으로 리깅된 캐릭터를 만듭니다: 배경 지우기(<이름>_cutout.png) → 이 PC의 TRELLIS.2로 3D 메시 생성(<이름>_trellis.glb, 서버가 꺼져 있으면 켜고 끝나면 끔) → import_mesh와 같은 가져오기(원본 메시, 설계, GLB 두 판). TRELLIS 설치본(TRELLIS_ROOT)과 NVIDIA 그래픽카드가 있어야 합니다. 서버 켜기를 포함해 5~10분 걸립니다. 유료 API를 부르지 않습니다.',
-  inputSchema: photoShape,
-}, (args, extra) => runJob({ tool: 'photo_to_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(photoShape) }, async (job) => {
-  const photo = inputFile(args.image_path, '사진');
-  const total = 4;
-  await job.progress(0, total, '사진 배경을 지우는 중입니다');
-  const page = await getPage();
-  const cut = await cutoutBackground(page, new Uint8Array(readFileSync(photo)), path.basename(photo));
-  const cutFile = path.join(job.dir, `${args.name}_cutout.png`);
-  writeFileSync(cutFile, cut.png);
-  job.files.push(`${args.name}_cutout.png`);
-  if (job.signal.aborted) throw new PluginError('cancelled', '취소했습니다.');
-  await job.progress(1, total, 'TRELLIS 서버를 준비하는 중입니다(꺼져 있으면 1~3분)');
-  const wrap = async <T>(f: () => Promise<T>): Promise<T> => {
-    try { return await f(); } catch (e) {
-      const code = (e as { code?: string }).code;
-      throw new PluginError(code === 'cancelled' || code === 'missing_program' || code === 'upstream_failed' ? code : 'internal', e instanceof Error ? e.message : String(e));
-    }
-  };
-  const srv = await wrap(() => ensureTrellis(path.join(job.dir, 'trellis-server.log'), job.signal, log));
-  const genName = `${args.name}_trellis.glb`;
-  try {
-    await job.progress(2, total, 'TRELLIS로 3D 메시를 만드는 중입니다(1~2분)');
-    await wrap(() => runTrellis(cutFile, path.join(job.dir, genName), args.faces ?? 50000, args.resolution ?? '512', job.signal));
-    job.files.push(genName);
-  } finally {
-    if (srv.started && !args.keep_server) srv.stop();
-  }
-  await job.progress(3, total, '다시 뽑고 뼈대를 맞추는 중입니다');
-  await runImport(job, path.join(job.dir, genName), args);
-  await job.progress(4, total, '끝났습니다');
   return { files: [...job.files] };
 }));
 

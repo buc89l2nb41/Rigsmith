@@ -247,7 +247,7 @@
   6. **웨이트 옮기기:** 정점마다 도형 대리 몸의 웨이트를 가져옵니다. 네 손가락이 붙어 나온 메시는 손가락 웨이트를 손으로 모읍니다.
 - **생성은 매번 다릅니다:** 같은 사진·같은 seed로도 TRELLIS 결과가 달랐습니다(삼각형 49,366 / 47,922). 그래서 생성 결과는 원본 메시 파일로 고정합니다.
 - **결정성:** 3~4의 결과를 "원본 메시" GLB로 고정하고, 설계 JSON(`style: "generated"`, `source: { file, hash, foldFingers }`)이 그 파일과 해시를 가리킵니다. 같은 원본 + 같은 설계면 같은 GLB가 나옵니다. 해시가 다르면 검사기가 반려합니다.
-- **만드는 곳:** `npm run photo-to-design -- <사진> --name <이름>`(1~6), `npm run import-mesh -- <생성.glb> --name <이름>`(3~6), 툴의 "생성 GLB 가져오기" 버튼(3~6, 웹 워커), MakerHub `photo_to_design`·`import_mesh`(취소하면 TRELLIS 생성과 서버를 끔)
+- **만드는 곳:** `npm run photo-to-design -- <사진> --name <이름>`(1~6), `npm run import-mesh -- <생성.glb> --name <이름>`(3~6), 툴의 "생성 GLB 가져오기" 버튼(3~6, 웹 워커), MakerHub `import_mesh`(사진 → TRELLIS 직접 생성은 MakerHub에 넣지 않고 명령줄에만 둠)
 - 기준 설계(`--base`, MakerHub `base_design`)의 키·다리 길이·색·심은 사슬을 가져옵니다. 꼬리를 심은 설계를 기준으로 하면 생성 메시의 그 자리가 꼬리 뼈 웨이트를 받습니다.
 - **잰 값** (2026-12-01, RTX 2060 SUPER, 사용자가 준 실사풍 T포즈 사진 한 장, TRELLIS 해상도 512·면 5만)
   - TRELLIS 생성 36초 + GLB 뽑기 8.5초(서버가 켜져 있을 때). `photo-to-design` 전체는 서버 켜기(모델 읽기)를 포함해 527초였습니다. 다시 뽑기·뼈대 맞추기 6초 안팎(명령줄), 5.1초(화면).

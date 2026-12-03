@@ -147,11 +147,11 @@ Claude Code에서는 프로젝트의 `.mcp.json`으로 `rigsmith` MCP 서버가 
 이 폴더는 MakerHub 플러그인 약속(contract 1)을 따르는 stdio MCP 서버를 함께 갖고 있습니다(`makerhub/server.ts`, 설명 파일 `makerhub-plugin.json`).
 MakerHub의 **플러그인 관리 → MakerHub 플러그인**에서 이 폴더를 붙이면 됩니다. 처음 붙일 때 허브가 `npm install && npm run build`로 설치합니다.
 
-- 도구(모두 무료): `design_schema`(설계 형식), `check_design`(검사), `render_design`(PNG 그림), `export_glb`(GLB 두 판), `export_sprites`(스프라이트 시트), `generation_guide`(생성 요청 문장·기준 그림), `import_mesh`(생성 GLB → 리깅), `photo_to_design`(사진 → 로컬 TRELLIS → 리깅)
-- `photo_to_design`은 이 PC의 TRELLIS.2 설치본을 씁니다(MakerHub 설정의 `TRELLIS_ROOT`, 기본 `D:\TRELLIS2-stableprojectorz`). 서버가 꺼져 있으면 켜고 끝나면 끄며, 서버 켜기를 포함해 5~10분 걸립니다. 입력 파일 경로는 절대 경로나 Rigsmith 폴더 기준입니다.
+- 도구(모두 무료): `design_schema`(설계 형식), `check_design`(검사), `render_design`(PNG 그림), `export_glb`(GLB 두 판), `export_sprites`(스프라이트 시트), `generation_guide`(생성 요청 문장·기준 그림), `import_mesh`(생성 GLB → 리깅)
+- `import_mesh`의 입력 파일 경로는 절대 경로나 Rigsmith 폴더 기준입니다. 사진에서 TRELLIS로 직접 만드는 일은 플러그인에 넣지 않고 명령줄(`npm run photo-to-design`)에만 둡니다.
 - 결과는 허브가 정한 폴더(허브 밖에서는 `.gen/mcp/`)에 작업마다 씁니다.
 - 설계의 `template`으로 사람형·비사람형을 모두 다룹니다.
-- `render_design`·`export_sprites`는 이 PC의 Chrome을 headless로 씁니다. 기본 경로에 없으면 `CHROME_PATH` 환경 변수로 알려 줍니다. 포트는 열지 않습니다(빌드된 화면 파일을 브라우저 요청 가로채기로 넘김).
+- `render_design`·`export_sprites`·`generation_guide`는 이 PC의 Chrome을 화면 없이(headless) 씁니다. 기본 경로에 없으면 `CHROME_PATH` 환경 변수로 알려 줍니다. 포트는 열지 않습니다(빌드된 화면 파일을 브라우저 요청 가로채기로 넘김).
 - 허브 없이 다른 MCP 클라이언트에 붙일 때는 `npm run makerhub`로 켭니다.
 
 ## 한계

@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "rigsmith",
   "name": "Rigsmith",
-  "summary": "뼈대 틀(사람형·뱀·문어·거미·물고기·가지)에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB와 스프라이트 시트로 내보냅니다. 사진(로컬 TRELLIS)이나 생성 GLB를 사람형으로 리깅할 수도 있습니다.",
+  "summary": "뼈대 틀(사람형·뱀·문어·거미·물고기·가지)에 도형을 붙여 웨이트까지 계산된 캐릭터를 만들고 GLB와 스프라이트 시트로 내보냅니다. 이미지 → 3D 생성 모델이 만든 GLB를 사람형으로 리깅할 수도 있습니다.",
   "requires": {
     "node": ">=22.18"
   },
@@ -23,24 +23,13 @@
       "label": "Chrome 실행 파일 경로",
       "required": false,
       "secret": false,
-      "note": "render_design·export_sprites가 headless Chrome으로 그림을 그립니다. 기본 경로(C:/Program Files/Google/Chrome/Application/chrome.exe)가 아니면 적습니다."
-    },
-    {
-      "name": "TRELLIS_ROOT",
-      "label": "TRELLIS.2 설치 폴더",
-      "required": false,
-      "secret": false,
-      "note": "photo_to_design이 이 PC의 TRELLIS.2(Windows 8GB 포팅 설치본)를 켭니다. 기본 D:\\TRELLIS2-stableprojectorz."
+      "note": "그림을 그리는 도구(render_design, export_sprites, generation_guide)가 이 PC의 Chrome을 화면 없이 씁니다. Chrome이 기본 위치(C:/Program Files/Google/Chrome/Application/chrome.exe)에 있으면 비워 둡니다."
     }
   ],
   "files": {
     "inputs": [
       "json",
-      "glb",
-      "png",
-      "jpg",
-      "jpeg",
-      "webp"
+      "glb"
     ],
     "outputs": [
       "md",
@@ -169,24 +158,6 @@
         },
         "requiresFiles": [
           "bench-out/trellis/photo_trellis.glb"
-        ]
-      }
-    },
-    "photo_to_design": {
-      "paid": false,
-      "produces": [
-        "png",
-        "glb",
-        "json",
-        "md"
-      ],
-      "cancelTest": {
-        "arguments": {
-          "image_path": "bench-out/photo/ref.jpg",
-          "name": "HubPhotoCancel"
-        },
-        "requiresFiles": [
-          "bench-out/photo/ref.jpg"
         ]
       }
     }
