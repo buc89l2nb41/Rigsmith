@@ -6,7 +6,8 @@
 //   본별로 몫을 더하고, 큰 순으로 4개만 남겨 합이 1이 되게 나눕니다.
 // 부품 가운데는 다른 부품이 band보다 멀어서 자기 본 100%가 되고, 이음매 띠에서만 나뉩니다.
 // band_j는 "부품 j의 웨이트가 바깥으로 얼마나 번지는지"입니다. 부모 쪽 band를 넓게, 자식 쪽을 좁게 둘 수 있습니다.
-import { type Vec3, v3 } from './math.ts';
+import { type Vec3, mat3TMulVec, v3 } from './math.ts';
+import { mixPattern } from './pattern.ts';
 import { type PreparedPart, partDistance } from './parts.ts';
 import type { Skeleton } from './skeleton.ts';
 
@@ -221,7 +222,8 @@ export function colorAt(pps: PreparedPart[], p: Vec3): Vec3 {
     }
     const share = 1 - smoothstep(0, pp.band, di - dmin);
     if (share <= 0) continue;
-    r += share * pp.part.color[0]; g += share * pp.part.color[1]; b += share * pp.part.color[2];
+    const col = pp.part.pattern ? mixPattern(pp.part.color, pp.part.pattern, mat3TMulVec(pp.rot, v3.sub(p, pp.part.position)), pp.part.size) : pp.part.color;
+    r += share * col[0]; g += share * col[1]; b += share * col[2];
     sum += share;
   }
   return sum > 0 ? [r / sum, g / sum, b / sum] : [0.8, 0.8, 0.8];

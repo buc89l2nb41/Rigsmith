@@ -1,0 +1,1041 @@
+{
+  "format": "rigsmith.design",
+  "version": 1,
+  "name": "DungBeetle",
+  "template": "legs",
+  "style": "lowpolyPieces",
+  "helpers": false,
+  "body": {
+    "legPairs": 3,
+    "legSegments": 3,
+    "legLength": 0.42,
+    "legRadius": 0.012,
+    "bodyLength": 0.2,
+    "bodyRadius": 0.075,
+    "rideHeight": 0.42,
+    "abdomen": 0,
+    "headSize": 0.6,
+    "legStyle": 0,
+    "frontLegScale": 1,
+    "backLegScale": 1,
+    "frontLegThick": 1,
+    "legSweep": 1,
+    "footReach": 0.62,
+    "footTilt": 0.35,
+    "frontTeeth": 0,
+    "legPoleOut": 0.8,
+    "legRig": 1,
+    "rigBodyY": 0.085,
+    "rigBodyZ0": -0.07,
+    "rigBodyZ1": 0.09,
+    "rigHeadY0": 0.083,
+    "rigHeadY1": 0.072,
+    "rigHeadZ1": 0.165,
+    "pair1HipX": 0.066,
+    "pair1HipY": 0.062,
+    "pair1HipZ": 0.078,
+    "pair1FootAtZ": 0.19,
+    "pair1Len1": 0.058,
+    "pair1Len2": 0.085,
+    "pair1Len3": 0.03,
+    "pair1AnkleX": -0.1,
+    "pair1AnkleY": 0.6,
+    "pair1AnkleZ": -0.8,
+    "pair2HipX": 0.07,
+    "pair2HipY": 0.056,
+    "pair2FootAtX": 0.172,
+    "pair2FootAtZ": -0.02,
+    "pair2Len1": 0.052,
+    "pair2Len2": 0.066,
+    "pair2Len3": 0.032,
+    "pair2AnkleX": -0.7,
+    "pair2AnkleY": 0.6,
+    "pair2AnkleZ": 0.1,
+    "pair3HipX": 0.066,
+    "pair3HipY": 0.056,
+    "pair3HipZ": -0.07,
+    "pair3FootAtX": 0.14,
+    "pair3FootAtZ": -0.215,
+    "pair3Len1": 0.07,
+    "pair3Len2": 0.098,
+    "pair3Len3": 0.048,
+    "pair3AnkleX": 0.1,
+    "pair3AnkleY": 0.45,
+    "pair3AnkleZ": 0.9
+  },
+  "palette": {
+    "body": "#45423e",
+    "accent": "#2f2c29"
+  },
+  "plants": [],
+  "parts": [
+    {
+      "id": "Body_0",
+      "remove": true
+    },
+    {
+      "id": "Head_0",
+      "remove": true
+    },
+    {
+      "id": "Head_eyeL",
+      "remove": true
+    },
+    {
+      "id": "Head_eyeR",
+      "remove": true
+    },
+    {
+      "id": "Shell",
+      "bone": "Body",
+      "shape": "profile",
+      "offset": [
+        0,
+        0.07,
+        0.085
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "color": "#45423e",
+      "facets": 48,
+      "rows": 18,
+      "profile": {
+        "curve": "loft",
+        "points": [
+          [
+            0.02,
+            0,
+            0.09,
+            -0.08
+          ],
+          [
+            0.016,
+            0.076,
+            0.13,
+            -0.05
+          ],
+          [
+            -0.01,
+            0.092,
+            0.141,
+            -0.04
+          ],
+          [
+            -0.06,
+            0.097,
+            0.146,
+            -0.034
+          ],
+          [
+            -0.11,
+            0.09,
+            0.142,
+            -0.036
+          ],
+          [
+            -0.145,
+            0.072,
+            0.125,
+            -0.044
+          ],
+          [
+            -0.162,
+            0.042,
+            0.103,
+            -0.06
+          ],
+          [
+            -0.167,
+            0,
+            0.085,
+            -0.08
+          ]
+        ],
+        "squareness": 0.09402,
+        "center": 0.4,
+        "lines": [
+          {
+            "angle": 22.5,
+            "depth": 0.008
+          },
+          {
+            "angle": 45,
+            "depth": 0.008
+          },
+          {
+            "angle": 67.5,
+            "depth": 0.008
+          },
+          {
+            "angle": 90,
+            "depth": 0.03,
+            "color": "#24221f"
+          },
+          {
+            "angle": 112.5,
+            "depth": 0.008
+          },
+          {
+            "angle": 135,
+            "depth": 0.008
+          },
+          {
+            "angle": 157.5,
+            "depth": 0.008
+          }
+        ]
+      }
+    },
+    {
+      "id": "Plate",
+      "bone": "Body",
+      "shape": "profile",
+      "offset": [
+        0,
+        0.07,
+        0.085
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "color": "#3d3a37",
+      "facets": 28,
+      "rows": 16,
+      "profile": {
+        "curve": "loft",
+        "points": [
+          [
+            0.113,
+            0,
+            0.088,
+            -0.08
+          ],
+          [
+            0.11,
+            0.05,
+            0.108,
+            -0.058
+          ],
+          [
+            0.094,
+            0.077,
+            0.128,
+            -0.046
+          ],
+          [
+            0.062,
+            0.098,
+            0.146,
+            -0.038
+          ],
+          [
+            0.028,
+            0.104,
+            0.152,
+            -0.036
+          ],
+          [
+            0.004,
+            0.098,
+            0.149,
+            -0.039
+          ],
+          [
+            -0.006,
+            0.08,
+            0.135,
+            -0.05
+          ],
+          [
+            -0.007,
+            0,
+            0.09,
+            -0.085
+          ]
+        ],
+        "squareness": 0.09402,
+        "center": 0.4
+      }
+    },
+    {
+      "id": "HeadShell",
+      "bone": "Head",
+      "shape": "profile",
+      "offset": [
+        0,
+        -0.08475,
+        0.09852
+      ],
+      "rotation": [
+        9.6052,
+        0,
+        0
+      ],
+      "color": "#383532",
+      "facets": 24,
+      "rows": 12,
+      "profile": {
+        "curve": "loft",
+        "points": [
+          [
+            0.094,
+            0,
+            0.085,
+            -0.08
+          ],
+          [
+            0.097,
+            0.034,
+            0.106,
+            -0.062
+          ],
+          [
+            0.115,
+            0.051,
+            0.107,
+            -0.061
+          ],
+          [
+            0.137,
+            0.056,
+            0.098,
+            -0.063
+          ],
+          [
+            0.155,
+            0.046,
+            0.085,
+            -0.064
+          ],
+          [
+            0.167,
+            0.028,
+            0.076,
+            -0.065
+          ],
+          [
+            0.17,
+            0,
+            0.071,
+            -0.07
+          ]
+        ],
+        "squareness": 0.09402,
+        "center": 0.4
+      }
+    },
+    {
+      "id": "BumpInL",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        0.012,
+        0.06823,
+        0.00164
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.009,
+        0.005,
+        0.011
+      ],
+      "color": "#383532",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "BumpOutL",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        0.033,
+        0.05804,
+        0.00133
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.009,
+        0.006,
+        0.011
+      ],
+      "color": "#383532",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "EyeL",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        0.03,
+        0.02113,
+        -0.03096
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.021,
+        0.021,
+        0.021
+      ],
+      "color": "#ffffff",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 18
+    },
+    {
+      "id": "PupilL",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        0.03192,
+        0.0303,
+        -0.03446
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.0145,
+        0.0145,
+        0.0145
+      ],
+      "color": "#17130f",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 16
+    },
+    {
+      "id": "GlintL",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        0.0371,
+        0.03906,
+        -0.04333
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.0045,
+        0.0045,
+        0.0045
+      ],
+      "color": "#ffffff",
+      "k": 0.001,
+      "band": 0.001,
+      "facets": 8
+    },
+    {
+      "id": "GlintR",
+      "bone": "Head",
+      "shape": "ellipsoid",
+      "offset": [
+        -0.0307,
+        0.03975,
+        -0.04403
+      ],
+      "rotation": [
+        -99.6052,
+        0,
+        0
+      ],
+      "size": [
+        0.0045,
+        0.0045,
+        0.0045
+      ],
+      "color": "#ffffff",
+      "k": 0.001,
+      "band": 0.001,
+      "facets": 8
+    },
+    {
+      "id": "LegL1_1_0",
+      "size": [
+        0.058,
+        0.016,
+        0.009
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL1_2_0",
+      "size": [
+        0.085,
+        0.009,
+        0.016
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL1_3_0",
+      "size": [
+        0.03,
+        0.0065,
+        0.004
+      ],
+      "mirror": true,
+      "facets": 6
+    },
+    {
+      "id": "ToothL1_1",
+      "bone": "LegL1_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00906,
+        0.085,
+        -0.00319
+      ],
+      "rotation": [
+        -109.27112,
+        -31.65276,
+        -82.37798
+      ],
+      "size": [
+        0.023,
+        0.00874,
+        0.0023
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL1_2",
+      "bone": "LegL1_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00821,
+        0.06694,
+        -0.00289
+      ],
+      "rotation": [
+        -109.27112,
+        -31.65276,
+        -82.37798
+      ],
+      "size": [
+        0.023,
+        0.00874,
+        0.0023
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL1_3",
+      "bone": "LegL1_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00737,
+        0.04888,
+        -0.00259
+      ],
+      "rotation": [
+        -109.27112,
+        -31.65276,
+        -82.37798
+      ],
+      "size": [
+        0.023,
+        0.00874,
+        0.0023
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL1_4",
+      "bone": "LegL1_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00653,
+        0.03081,
+        -0.0023
+      ],
+      "rotation": [
+        -109.27112,
+        -31.65276,
+        -82.37798
+      ],
+      "size": [
+        0.023,
+        0.00874,
+        0.0023
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "LegL2_1_0",
+      "size": [
+        0.052,
+        0.013,
+        0.008
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL2_2_0",
+      "size": [
+        0.066,
+        0.008,
+        0.011
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL2_3_0",
+      "size": [
+        0.032,
+        0.0065,
+        0.004
+      ],
+      "mirror": true,
+      "facets": 6
+    },
+    {
+      "id": "ToothL2_1",
+      "bone": "LegL2_2",
+      "shape": "roundCone",
+      "offset": [
+        -0.00488,
+        0.066,
+        0.00444
+      ],
+      "rotation": [
+        14.05804,
+        35.70815,
+        54.54453
+      ],
+      "size": [
+        0.01,
+        0.0038,
+        0.001
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL2_2",
+      "bone": "LegL2_2",
+      "shape": "roundCone",
+      "offset": [
+        -0.00431,
+        0.03795,
+        0.00393
+      ],
+      "rotation": [
+        14.05804,
+        35.70815,
+        54.54453
+      ],
+      "size": [
+        0.01,
+        0.0038,
+        0.001
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "LegL3_1_0",
+      "size": [
+        0.07,
+        0.017,
+        0.008
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL3_2_0",
+      "size": [
+        0.098,
+        0.008,
+        0.013
+      ],
+      "mirror": true,
+      "facets": 8
+    },
+    {
+      "id": "LegL3_3_0",
+      "size": [
+        0.048,
+        0.0065,
+        0.004
+      ],
+      "mirror": true,
+      "facets": 6
+    },
+    {
+      "id": "ToothL3_1",
+      "bone": "LegL3_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00594,
+        0.098,
+        0.00506
+      ],
+      "rotation": [
+        98.46947,
+        37.77528,
+        -59.48895
+      ],
+      "size": [
+        0.011,
+        0.00418,
+        0.0011
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL3_2",
+      "bone": "LegL3_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00529,
+        0.07023,
+        0.00451
+      ],
+      "rotation": [
+        98.46947,
+        37.77528,
+        -59.48895
+      ],
+      "size": [
+        0.011,
+        0.00418,
+        0.0011
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    },
+    {
+      "id": "ToothL3_3",
+      "bone": "LegL3_2",
+      "shape": "roundCone",
+      "offset": [
+        0.00464,
+        0.04247,
+        0.00395
+      ],
+      "rotation": [
+        98.46947,
+        37.77528,
+        -59.48895
+      ],
+      "size": [
+        0.011,
+        0.00418,
+        0.0011
+      ],
+      "color": "#2f2c29",
+      "k": 0.001,
+      "band": 0.001,
+      "mirror": true,
+      "facets": 5
+    }
+  ],
+  "motions": [
+    {
+      "name": "Walk",
+      "base": "still",
+      "period": 0.8,
+      "keys": [
+        {
+          "bone": "Body",
+          "axis": "x",
+          "amp": 0.85944,
+          "freq": 2
+        },
+        {
+          "bone": "Head",
+          "axis": "x",
+          "amp": 3.43775,
+          "freq": 2
+        },
+        {
+          "bone": "root",
+          "axis": "y",
+          "amp": 0.004,
+          "freq": 2
+        }
+      ],
+      "gait": {
+        "stance": 0.6,
+        "slide": [
+          0,
+          0,
+          -0.05
+        ],
+        "lift": [
+          0,
+          0.025,
+          0
+        ]
+      }
+    },
+    {
+      "name": "Idle",
+      "base": "still",
+      "period": 4,
+      "keys": [
+        {
+          "bone": "Body",
+          "axis": "x",
+          "amp": 0.85944,
+          "freq": 2
+        },
+        {
+          "bone": "Body",
+          "axis": "x",
+          "bias": -5.72958,
+          "window": [
+            0.5,
+            0.95
+          ]
+        },
+        {
+          "bone": "Head",
+          "axis": "y",
+          "bias": 22.91831,
+          "window": [
+            0.04,
+            0.24
+          ]
+        },
+        {
+          "bone": "Head",
+          "axis": "y",
+          "bias": -22.91831,
+          "window": [
+            0.22,
+            0.44
+          ]
+        },
+        {
+          "bone": "Head",
+          "axis": "x",
+          "amp": 3.43775,
+          "freq": 2
+        },
+        {
+          "bone": "Head",
+          "axis": "x",
+          "amp": 6.87549,
+          "freq": 12,
+          "window": [
+            0.5,
+            0.95
+          ]
+        },
+        {
+          "bone": "root",
+          "axis": "y",
+          "amp": 0.004,
+          "freq": 2
+        }
+      ],
+      "gait": {
+        "stance": 0.6
+      },
+      "feet": [
+        {
+          "pair": 1,
+          "at": [
+            0.012,
+            0.055,
+            0.205
+          ],
+          "window": [
+            0.5,
+            0.95
+          ],
+          "ankle": [
+            0.9,
+            0,
+            -0.45
+          ],
+          "stroke": {
+            "axis": "y",
+            "amp": 0.014,
+            "freq": 12,
+            "antiphase": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Push",
+      "base": "still",
+      "period": 0.8,
+      "keys": [
+        {
+          "bone": "Body",
+          "axis": "x",
+          "bias": 31.51268,
+          "amp": 1.43239,
+          "freq": 2
+        },
+        {
+          "bone": "Head",
+          "axis": "x",
+          "bias": -14.32394,
+          "amp": 2.86479,
+          "freq": 2
+        },
+        {
+          "bone": "root",
+          "axis": "y",
+          "bias": 0.082,
+          "amp": 0.003,
+          "freq": 2
+        },
+        {
+          "bone": "root",
+          "axis": "z",
+          "bias": 0.01
+        }
+      ],
+      "gait": {
+        "stance": 0.6,
+        "slide": [
+          0,
+          0,
+          -0.05
+        ],
+        "lift": [
+          0,
+          0.025,
+          0
+        ]
+      },
+      "feet": [
+        {
+          "pair": 1,
+          "at": [
+            0.115,
+            0,
+            0.06
+          ],
+          "atHipZ": true,
+          "slide": [
+            0,
+            0,
+            0.07
+          ],
+          "lift": [
+            0,
+            0.022,
+            0
+          ]
+        },
+        {
+          "pair": 2,
+          "at": [
+            0.135,
+            0,
+            -0.01
+          ],
+          "atHipZ": true,
+          "slide": [
+            0,
+            0,
+            0.07
+          ],
+          "lift": [
+            0,
+            0.022,
+            0
+          ]
+        },
+        {
+          "pair": 3,
+          "at": [
+            0.07,
+            0.2,
+            -0.206
+          ],
+          "slide": [
+            0,
+            0.05,
+            0
+          ],
+          "lift": [
+            0,
+            0,
+            0.02
+          ],
+          "ankle": [
+            0.6,
+            0.1,
+            0.75
+          ],
+          "pole": [
+            1,
+            0.4,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "notes": "쇠똥구리: 윤곽 껍질 3개(loft) + 고리 조각, 다리 직접 자리, IK 걸음 동작 Walk·Idle·Push"
+}

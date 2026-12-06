@@ -2,6 +2,7 @@
 //  - fast: 형식, 틀 규칙(사람형은 표준 본), 뼈 축 끊김, 몸 밖 본, 손가락 분리(사람형), 웨이트(표면 점 2cm) — 수 초
 //  - full: fast + 웨이트(표면 점 1cm + 손 격자), GLB 내보내기 검사(덩어리, 메시 손가락 틈, 웨이트 합), 두 번 내보내 해시 비교,
 //          관절 부피(참고 값, 통과 기준 없음) — 1분 안팎
+import { motionBoneErrors } from '../customMotion.ts';
 import { createHashLike } from './hash.ts';
 import { type Design, buildFromDesign, colorsOf, designHeight, designInput, loadSource, parseDesign } from '../design.ts';
 import { exportCreature } from '../export.ts';
@@ -69,6 +70,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
   } else {
     add('template', '틀 규칙', checkIntact(b, colorsOf(d)), `${templateOf(d.template).label} 틀 본 ${b.templateBoneCount}개, 심은 본 ${b.skeleton.bones.length - b.templateBoneCount}개`);
   }
+  if (d.motions.length) add('motions', '사용자 움직임', motionBoneErrors(d.motions, names), `${d.motions.map((m) => m.name).join(', ')}`);
   add('axes', '뼈 축 끊김', checkBoneAxes(b.skeleton, pps), '모든 뼈 위가 몸 안');
   const outside = b.skeleton.bones.filter((bn) => !bn.helper && sceneDistance(pps, v3.scale(v3.add(bn.head, bn.tail), 0.5)) >= 0).map((bn) => `${bn.name}의 가운데가 몸 밖에 있습니다.`);
   add('coverage', '몸 밖 본', outside, '모든 본이 몸 안');

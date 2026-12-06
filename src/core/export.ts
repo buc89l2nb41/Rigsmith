@@ -13,6 +13,8 @@ import { type ClipSample, writeGlb } from './glb.ts';
 import { type Quat, type Vec3, quatConj, quatMul, quatNorm, quatSlerp, v3 } from './math.ts';
 import { type Mesh, extractMesh, meshVolume } from './mesh.ts';
 import { prepareParts } from './parts.ts';
+import { type MotionSpec, withMotions } from './customMotion.ts';
+import { profileMinThickness, profileVolume } from './profile.ts';
 import type { PlantSpec } from './planted.ts';
 import { plantBoneNames } from './planted.ts';
 import { solvePose } from './pose.ts';
@@ -86,7 +88,10 @@ export function bakeClip(sk: Skeleton, makeAnimator: () => Animator, mode: strin
     for (const [ik, src] of ikFollow) h[ik] = ps.tail[src];
     heads.push(h);
   }
-  const start = Math.floor(N * 0.75);
+  // 끝 프레임이 첫 프레임과 다르면(물리 사슬처럼 주기가 딱 맞지 않으면) 마지막 1/4을 첫 프레임 쪽으로 섞어 고리를 닫습니다.
+  // 이미 같으면 섞지 않습니다(섞으면 주기가 맞는 움직임의 끝부분이 쓸데없이 바뀜).
+  const closed = locals[N].every((q, i) => Math.abs(q[0] * locals[0][i][0] + q[1] * locals[0][i][1] + q[2] * locals[0][i][2] + q[3] * locals[0][i][3]) > 1 - 1e-9) && v3.len(v3.sub(roots[N], roots[0])) < 1e-7;
+  const start = closed ? N + 1 : Math.floor(N * 0.75);
   for (let k = start; k <= N; k++) {
     const a = (k - start) / (N - start);
     const s = a * a * (3 - 2 * a);
@@ -114,6 +119,8 @@ export interface CreatureInput {
   parts?: PartEdit[];
   /** style "generated"의 원본 메시 */
   source?: { mesh: Mesh; colors: Float32Array; foldFingers: boolean };
+  /** 사용자 움직임(클립을 더 굽습니다) */
+  motions?: MotionSpec[];
 }
 
 /** 부품 하나의 대략 부피(m³). 겹친 부분은 따로 셉니다(본별 질량 비율에만 씁니다). */
@@ -124,6 +131,7 @@ function partVolume(pp: PreparedPart): number {
     case 'ellipsoid': return (4 / 3) * Math.PI * s[0] * s[1] * s[2];
     case 'roundCone': return (Math.PI * s[0] * (s[1] * s[1] + s[1] * s[2] + s[2] * s[2])) / 3 + (2 / 3) * Math.PI * (s[1] ** 3 + s[2] ** 3);
     case 'roundBox': return 8 * s[0] * s[1] * s[2];
+    case 'profile': return profileVolume(s);
   }
 }
 
@@ -134,7 +142,7 @@ export function meshCell(b: CreatureBuild, pps: PreparedPart[]): number {
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const pp of pps) {
     const s = pp.part.size;
-    const r = pp.part.shape === 'capsule' ? s[1] : pp.part.shape === 'roundCone' ? Math.min(s[1], s[2]) : Math.min(s[0], s[1], s[2]);
+    const r = pp.part.shape === 'capsule' ? s[1] : pp.part.shape === 'roundCone' ? Math.min(s[1], s[2]) : pp.part.shape === 'profile' ? profileMinThickness(s) : Math.min(s[0], s[1], s[2]);
     if ((pp.part.weightBand ?? 1) > 0.0015) minR = Math.min(minR, r); // 눈 같은 장식(띠 폭 1mm)은 빼고
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], pp.bound.center[a] - pp.bound.radius); hi[a] = Math.max(hi[a], pp.bound.center[a] + pp.bound.radius); }
   }
@@ -176,7 +184,7 @@ export function exportCreature(input: CreatureInput, baseName: string, opt: Expo
   const timings: Record<string, number> = {};
   const tick = (() => { let last = performance.now(); return (k: string) => { const n = performance.now(); timings[k] = (n - last) / 1000; last = n; }; })();
   const style: Style = input.style ?? opt.style ?? 'clay';
-  const tpl = templateOf(input.template);
+  const tpl = withMotions(templateOf(input.template), input.motions);
   const humanoid = input.template === 'humanoid';
   const builds = humanoid
     ? [buildCreature('humanoid', input.params, input.plants, input.colors, true, input.parts), buildCreature('humanoid', input.params, input.plants, input.colors, false, input.parts)]

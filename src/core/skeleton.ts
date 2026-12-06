@@ -2,6 +2,8 @@
 // 본의 로컬 +Y 축이 머리(head) → 꼬리(tail) 방향입니다. 부품은 본 로컬 좌표로 붙습니다.
 import { type Quat, type Vec3, mat3MulVec, quatFromYTo, quatMul, quatToMat3, v3 } from './math.ts';
 import type { Part, ShapeKind } from './parts.ts';
+import { type ProfileSpec, profileFrame } from './profile.ts';
+import type { PartPattern } from './pattern.ts';
 
 export interface Bone {
   name: string;
@@ -49,6 +51,13 @@ export interface PartSpec {
   k: number;
   /** 웨이트가 섞이는 띠의 폭(m). 생략하면 k와 같습니다. */
   weightBand?: number;
+  /** 둘째 색 무늬 */
+  pattern?: PartPattern;
+  /** 도형풍 조각 고리 각 수·줄 수(parts.ts Part) */
+  facets?: number;
+  rows?: number;
+  /** 윤곽 껍질 원래 값 */
+  profile?: ProfileSpec;
 }
 
 /** 본 로컬 부품을 바인드 포즈의 월드 부품으로 바꿉니다. */
@@ -72,11 +81,15 @@ export function placeParts(sk: Skeleton, specs: PartSpec[]): Part[] {
       bone: s.bone,
       shape: s.shape,
       position: v3.add(b.head, mat3MulVec(m, s.offset)),
-      rotation: s.rotation ? quatMul(b.rotation, s.rotation) : b.rotation,
+      // 윤곽 껍질은 +Z(위 높이 쪽)가 월드 위를 보도록 본 축을 돌려 놓습니다.
+      rotation: ((base) => (s.rotation ? quatMul(base, s.rotation) : base))(s.shape === 'profile' ? profileFrame(v3.sub(b.tail, b.head)) : b.rotation),
       size: s.size,
       color: s.color,
       k: s.k,
       weightBand: s.weightBand,
+      pattern: s.pattern,
+      ...(s.facets ? { facets: s.facets, rows: s.rows } : {}),
+      ...(s.profile ? { profile: s.profile } : {}),
       blendParent,
     };
   });

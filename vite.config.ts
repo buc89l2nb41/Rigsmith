@@ -17,22 +17,29 @@ function promptDesignApi(): Plugin {
           res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
           const send = (o: unknown) => res.write(JSON.stringify(o) + '\n');
           let prompt = '';
-          let images: { mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; base64: string }[] = [];
+          type Img = { mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; base64: string };
+          let images: Img[] = [];
+          // 다시 보고 고치기: mode "refine" + 지금 설계(design) + 그 설계를 그린 그림(renders, 4장까지)
+          let refine: { design: string; renders: { label: string; image: Img }[] } | null = null;
           try {
             const j = JSON.parse(body);
             prompt = String(j.prompt ?? '').trim();
             images = Array.isArray(j.images) ? j.images : [];
+            if (j.mode === 'refine') refine = { design: String(j.design ?? ''), renders: Array.isArray(j.renders) ? j.renders : [] };
           } catch { /* 아래에서 알림 */ }
           const okTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-          if (images.length > 3 || images.some((im) => !okTypes.includes(im?.mime) || typeof im.base64 !== 'string' || im.base64.length > 8_000_000)) { send({ type: 'error', message: '참고 그림은 PNG·JPEG·WebP·GIF로 3장까지, 장마다 6MB 이하입니다.' }); res.end(); return; }
+          const badImg = (im: Img) => !okTypes.includes(im?.mime) || typeof im.base64 !== 'string' || im.base64.length > 8_000_000;
+          if (images.length > 3 || images.some(badImg)) { send({ type: 'error', message: '참고 그림은 PNG·JPEG·WebP·GIF로 3장까지, 장마다 6MB 이하입니다.' }); res.end(); return; }
+          if (refine && (!refine.design || refine.design.length > 60_000 || refine.renders.length < 1 || refine.renders.length > 4 || refine.renders.some((r) => typeof r?.label !== 'string' || badImg(r.image)))) { send({ type: 'error', message: '고치기 요청에는 지금 설계와 그 설계를 그린 그림 1~4장이 있어야 합니다.' }); res.end(); return; }
           if ((!prompt && !images.length) || prompt.length > 2000) { send({ type: 'error', message: '설명(2000자 이하)이나 참고 그림을 넣어 주세요.' }); res.end(); return; }
           if (busy) { send({ type: 'error', message: '앞의 요청을 만드는 중입니다. 끝난 뒤 다시 눌러 주세요.' }); res.end(); return; }
           busy = true;
           const ac = new AbortController();
           res.on('close', () => { if (!res.writableEnded) ac.abort(); });
           try {
-            const { designFromPrompt } = await import('./scripts/lib/prompt-design.ts');
-            await designFromPrompt(prompt, { signal: ac.signal, onEvent: send, images });
+            const { designFromPrompt, refineDesign } = await import('./scripts/lib/prompt-design.ts');
+            if (refine) await refineDesign(prompt, refine.design, refine.renders.map((r) => ({ label: r.label.slice(0, 80), image: r.image })), { signal: ac.signal, onEvent: send, images });
+            else await designFromPrompt(prompt, { signal: ac.signal, onEvent: send, images });
           } catch (e) {
             send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
           } finally {

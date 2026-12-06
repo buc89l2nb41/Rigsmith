@@ -1,2 +1,2 @@
-out\sprites-lowpolyJoined\Planted_sprites.png (1024×2048, 칸 128px, 16줄, 21.3s)
+out\sprites-lowpolyJoined\Planted_sprites.png (1024×2048, 칸 128px, 16줄, 21.6s)
 out\sprites-lowpolyJoined\Planted_sprites.json

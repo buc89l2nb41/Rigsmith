@@ -1,9 +1,11 @@
 // 부품 4종의 SDF와 smooth-min. 셰이더(src/render/raymarch.glsl.ts)와 같은 식을 씁니다.
 // 마칭 큐브, 웨이트 계산, 검사기가 이 TS 쪽을 씁니다.
 import { type Mat3, type Quat, type Vec3, clamp, mat3MulVec, mat3TMulVec, mix, quatToMat3, v3 } from './math.ts';
+import type { PartPattern } from './pattern.ts';
+import { type ProfileSpec, profileLocalBound, sdProfile } from './profile.ts';
 
-export type ShapeKind = 'capsule' | 'ellipsoid' | 'roundCone' | 'roundBox';
-export const SHAPE_ID: Record<ShapeKind, number> = { capsule: 0, ellipsoid: 1, roundCone: 2, roundBox: 3 };
+export type ShapeKind = 'capsule' | 'ellipsoid' | 'roundCone' | 'roundBox' | 'profile';
+export const SHAPE_ID: Record<ShapeKind, number> = { capsule: 0, ellipsoid: 1, roundCone: 2, roundBox: 3, profile: 4 };
 
 /**
  * 부품 하나. 위치·회전은 바인드 포즈의 월드 값입니다.
@@ -12,6 +14,7 @@ export const SHAPE_ID: Record<ShapeKind, number> = { capsule: 0, ellipsoid: 1, r
  * - ellipsoid: [rx, ry, rz]               원점 중심
  * - roundCone: [length, r0, r1]           y=0에서 r0, y=length에서 r1
  * - roundBox:  [hx, hy, hz, round]        원점 중심, 반 크기
+ * - profile:   윤곽 껍질(profile.ts profileToSize). +Y 길이, +X 폭, +Z 위
  */
 export interface Part {
   id: string;
@@ -21,6 +24,14 @@ export interface Part {
   rotation: Quat;
   size: number[];
   color: Vec3; // 0~1 선형 색
+  /** 둘째 색 무늬(pattern.ts) */
+  pattern?: PartPattern;
+  /** 도형풍 조각에서 고리 각 수. 있으면 고리를 이은 매끈한 조각(공유 정점, 부드러운 법선, 정점색)으로 만듭니다. */
+  facets?: number;
+  /** 윤곽 껍질 facets의 고리 줄 수(기본 조절점 수 × 2) */
+  rows?: number;
+  /** 윤곽 껍질의 원래 값(loft 곡선·세로 홈은 조각에서 이 값을 씁니다) */
+  profile?: ProfileSpec;
   /** 앞서 쌓인 몸에 녹여 붙일 때의 smooth-min 반경(m). */
   k: number;
   /** 웨이트가 섞이는 띠의 폭(m). 생략하면 k와 같습니다. */
@@ -53,6 +64,8 @@ export function sdShapeLocal(shape: ShapeKind, q: Vec3, s: number[]): number {
       if (kk > a * h) return Math.hypot(qx, qy - h) - r2;
       return qx * a + qy * b - r1;
     }
+    case 'profile':
+      return sdProfile(q, s);
     case 'roundBox': {
       const r = s[3];
       const wx = Math.abs(q[0]) - s[0] + r;
@@ -84,8 +97,21 @@ export function partBound(p: Part): { center: Vec3; radius: number } {
     case 'roundBox':
       radius = Math.hypot(s[0], s[1], s[2]);
       break;
+    case 'profile': {
+      const b = profileLocalBound(s);
+      localCenter = b.center;
+      radius = b.radius;
+      break;
+    }
   }
   return { center: v3.add(p.position, mat3MulVec(m, localCenter)), radius };
+}
+
+/** 부품 위치에서 가장 먼 곳까지의 어림 길이(m). 카메라 거리·몸 높이 어림에 씁니다. */
+export function partExtent(p: Part): number {
+  if (p.shape !== 'profile') return Math.max(...p.size.slice(0, 3));
+  const b = partBound(p);
+  return v3.len(v3.sub(b.center, p.position)) + b.radius;
 }
 
 export interface PreparedPart {

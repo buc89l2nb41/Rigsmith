@@ -19,8 +19,9 @@
     <div class="seg"><button id="refPick">참고 그림 고르기</button></div>
     <input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
     <div id="refThumbs"></div>
+    <label>다시 보고 고치기 <select id="refineRounds"><option value="0">안 함</option><option value="1" selected>1번</option><option value="2">2번</option><option value="3">3번</option></select></label>
     <button id="promptBtn" class="wide">설명대로 만들기</button>
-    <p class="hint">이 PC에 로그인된 Claude Code가 설계를 쓰고 검사기가 판정합니다. 반려되면 이유를 보고 다시 써서 최대 4번입니다. 한 번에 15~20초 걸립니다. 참고 그림은 3장까지 고르거나, 설명 칸에 끌어다 놓거나 붙여 넣습니다. npm run dev로 켠 화면에서만 됩니다.</p>
+    <p class="hint">이 PC에 로그인된 Claude Code가 설계를 쓰고 검사기가 판정합니다. 반려되면 이유를 보고 다시 써서 최대 4번입니다. 한 번에 15~20초 걸립니다. 참고 그림은 3장까지 고르거나, 설명 칸에 끌어다 놓거나 붙여 넣습니다. 다시 보고 고치기는 만든 결과를 위·옆·3/4로 그려 참고 그림·설명과 견주어 고치게 합니다. 고치기 한 번에 35~55초가 더 걸립니다(2026-12-06 쇠똥구리 시험). npm run dev로 켠 화면에서만 됩니다.</p>
     <dl id="promptStats" class="mini"></dl>
     <div class="seg" id="styleSeg">
       <button data-style="clay" class="on">클레이</button>

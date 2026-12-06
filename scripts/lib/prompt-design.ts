@@ -5,7 +5,7 @@
 // 참고 그림(최대 3장)을 함께 보내면 그림의 비율·모양·색을 설계에 옮기게 합니다.
 // 화면(npm run dev)의 "프롬프트로 만들기"와 명령줄이 씁니다.
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkDesign } from '../../src/core/checks/index.ts';
 import { type Design, defaultDesign, designSchemaText, parseDesign, serializeDesign } from '../../src/core/design.ts';
@@ -35,7 +35,14 @@ const SYSTEM = () => [
   '- 사람이나 사람 모양 캐릭터는 template "humanoid", 뱀·지렁이·촉수 하나는 "chain", 문어·불가사리는 "radial", 곤충·거미·게·네발 짐승은 "legs", 물고기는 "spineWave", 나무·산호·뿔 덩어리는 "branch"를 씁니다.',
   '- 틀에 없는 부위(꼬리, 귀, 뿔, 더듬이, 머리카락 다발, 날개 같은 막대)는 plants로 심습니다. 부모 본 이름은 아래 본 이름 목록에서 고릅니다.',
   '- 겉모습의 특징(둥근 몸, 큰 머리, 긴 다리 등)은 body 값으로 나타냅니다. 값은 반드시 범위 안에 둡니다.',
-  '- 틀 부품만으로 모양이 모자라면 parts로 도형을 더하거나 크기를 바꿀 수 있습니다(예: 딱정벌레의 둥근 등껍질). 필요할 때만 씁니다.',
+  '- 틀 부품만으로 모양이 모자라면 parts로 도형을 더하거나 크기를 바꿀 수 있습니다. 필요할 때만 씁니다.',
+  '- 등껍질·통통한 몸통·배처럼 앞뒤로 폭과 높이가 바뀌는 덩어리는 parts에 shape "profile"(윤곽 껍질)을 쓰고, 그 자리에 있던 틀 부품(예: legs의 Body_0, Abdomen_0)은 remove로 뺍니다. 딱지날개 사이 줄은 seam, 앞가슴과 날개 경계는 rings로 홈을 팝니다.',
+  '- legs 틀은 앞다리·뒷다리 길이(frontLegScale, backLegScale), 앞다리 굵기(frontLegThick), 발 부채꼴(legSweep), 앞다리 이빨(frontTeeth)로 다리 모양을 쌍마다 다르게 할 수 있습니다. 쌍 하나만 다르게 하려면 세부 값 pair{N}Length·pair{N}Thick·pair{N}Teeth 등을 씁니다.',
+  '- 다리 관절 자리를 정확히 맞춰야 하면 legs body에 legRig 1과 rigBody·rigHead·pair{N}HipX… 값을 씁니다. 발이 공 위에 올라가는 같은 동작은 motions의 gait·feet로 만듭니다.',
+  '- 날개·지느러미·귀·잎처럼 납작한 부위는 plants에 width(반폭)와 twist를 줍니다. 막대로 두지 않습니다.',
+  '- 눈·뿔·볼처럼 좌우 한 쌍인 부품은 parts에 한쪽만 적고 mirror: true를 줍니다.',
+  '- 점박이·줄무늬·띠·홈 색은 해당 부품에 pattern으로 둘째 색을 줍니다(예: 무당벌레 점은 spots, 딱지날개 사이 어두운 줄은 groove).',
+  '- 설명에 특별한 동작(공 굴리기, 날갯짓, 앞발 비비기, 꼬리 흔들기 등)이 있으면 motions로 클립을 만듭니다. 좌우가 함께 움직이면 key에 mirror: true를 줍니다.',
   '- 색은 설명에 맞춰 palette에 "#rrggbb"로 적습니다.',
   '- name은 설명을 나타내는 영문 이름(PascalCase, 40자 이하)입니다.',
   '- style은 사용자가 각진·로우폴리를 말하면 "lowpolyPieces", 아니면 "clay"입니다. "generated"는 쓰지 않습니다.',
@@ -50,7 +57,7 @@ const SYSTEM = () => [
   '```',
 ].join('\n');
 
-export interface PromptEvent { type: 'attempt' | 'rejected' | 'done' | 'error'; n?: number; reasons?: string[]; design?: Design; designJson?: string; seconds?: number; message?: string; attempts?: { seconds: number; ok: boolean; reasons: string[] }[] }
+export interface PromptEvent { type: 'attempt' | 'rejected' | 'done' | 'error'; n?: number; diffs?: string[]; reasons?: string[]; design?: Design; designJson?: string; seconds?: number; message?: string; attempts?: { seconds: number; ok: boolean; reasons: string[] }[] }
 
 /** Claude Code를 한 번 부릅니다. 답 글을 돌려줍니다. */
 /** 참고 그림(설계를 쓸 때 함께 보냄) */
@@ -89,6 +96,16 @@ function askClaude(exe: string, system: string, user: string, images: RefImage[]
       p.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
     } else p.stdin.end(user);
   });
+}
+
+/** 초안·반려 이유를 .gen/prompt-log에 남깁니다(로컬 전용, git 제외). 실패 원인을 나중에 볼 수 있게 합니다. */
+function logDraft(kind: string, n: number, text: string, reasons: string[]) {
+  try {
+    const dir = join(process.cwd(), '.gen', 'prompt-log');
+    mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    writeFileSync(join(dir, `${stamp}-${kind}-${n}.txt`), `${reasons.map((r) => `반려: ${r}`).join('\n') || '통과'}\n\n${text}`);
+  } catch { /* 기록 실패는 무시합니다 */ }
 }
 
 /** 답 글에서 JSON 객체 하나를 꺼냅니다. */
@@ -131,6 +148,7 @@ export async function designFromPrompt(prompt: string, opt: { maxAttempts?: numb
     }
     last = JSON.stringify(raw, null, 2);
     const r = checkDesign(raw, 'fast');
+    logDraft('write', n, text, r.reasons);
     attempts.push({ seconds: (performance.now() - ta) / 1000, ok: r.ok, reasons: r.reasons });
     if (r.ok && r.design) {
       const p = parseDesign(raw);
@@ -140,4 +158,80 @@ export async function designFromPrompt(prompt: string, opt: { maxAttempts?: numb
     emit({ type: 'rejected', n, reasons });
   }
   return emit({ type: 'error', message: `검사를 통과하는 설계를 ${max}번 안에 만들지 못했습니다. 마지막 반려 이유: ${reasons.join(' / ')}`, attempts });
+}
+
+/** 다시 보고 고치기에 쓰는 지금 설계 그림(위·옆·3/4) */
+export interface RenderView { label: string; image: RefImage }
+
+/** 답 글에서 "차이" 목록(코드 블록 앞의 "- " 줄)을 꺼냅니다. */
+function extractDiffs(text: string): string[] {
+  const head = text.split('```')[0];
+  return head.split('\n').map((l) => l.trim()).filter((l) => /^[-*•]\s+/.test(l)).map((l) => l.replace(/^[-*•]\s+/, '')).slice(0, 8);
+}
+
+/**
+ * 다시 보고 고치기: 지금 설계를 그린 그림을 참고 그림·설명과 함께 보내 차이를 적고 설계를 고치게 합니다.
+ * 고친 설계도 검사기를 통과해야 하며, 반려되면 이유를 보고 최대 4번까지 씁니다.
+ */
+export async function refineDesign(prompt: string, designJson: string, renders: RenderView[], opt: { maxAttempts?: number; signal?: AbortSignal; onEvent?: (e: PromptEvent) => void; images?: RefImage[] } = {}): Promise<PromptEvent> {
+  const t0 = performance.now();
+  const emit = (e: PromptEvent) => { opt.onEvent?.(e); return e; };
+  const exe = findClaude();
+  if (!exe) return emit({ type: 'error', message: '이 PC에서 Claude Code를 찾지 못했습니다.' });
+  const refs = opt.images ?? [];
+  const images = [...refs, ...renders.map((r) => r.image)];
+  const order = [
+    ...refs.map((_, i) => `${i + 1}번 그림: 사용자가 준 참고 그림`),
+    ...renders.map((r, i) => `${refs.length + i + 1}번 그림: 지금 설계를 Rigsmith로 그린 것(${r.label})`),
+  ].join('\n');
+  const base = [
+    `설명: ${prompt || '(글 설명 없음, 참고 그림을 보고 만드세요)'}`,
+    '',
+    '함께 보낸 그림',
+    order,
+    '',
+    '지금 설계를 그린 그림을 ' + (refs.length ? '참고 그림과 설명에' : '설명에') + ' 견주어 보고, 모양이 다른 곳을 고칩니다.',
+    '- 먼저 코드 블록 앞에 다른 곳을 "- "로 시작하는 줄로 3~6개 적습니다(몸 비율, 부위 크기·위치·개수, 다리 길이·방향, 색 순서로 중요한 것부터). 한 줄은 40자 안팎으로 짧게 씁니다.',
+    '- 그다음 고친 설계 JSON 전체를 ```json 코드 블록 하나로 씁니다. 블록 뒤에는 아무것도 쓰지 않습니다.',
+    '- 이미 잘 맞는 곳은 바꾸지 않습니다. 틀(template)은 꼭 필요할 때만 바꿉니다.',
+    '- 이 단계에서는 시스템 프롬프트의 "블록 밖에는 아무것도 쓰지 않습니다"보다 이 안내를 따릅니다.',
+    '',
+    '지금 설계',
+    '```json',
+    designJson.trim(),
+    '```',
+  ].join('\n');
+  const system = SYSTEM();
+  const attempts: { seconds: number; ok: boolean; reasons: string[] }[] = [];
+  let last = '';
+  let reasons: string[] = [];
+  let diffs: string[] = [];
+  const max = opt.maxAttempts ?? 4;
+  for (let n = 1; n <= max; n++) {
+    emit({ type: 'attempt', n });
+    const ta = performance.now();
+    const user = n === 1 ? base : `${base}\n\n고친 초안이 검사기에서 반려됐습니다. 이유를 보고 고친 설계 JSON 전체를 다시 쓰세요.\n반려 이유:\n${reasons.map((r) => `- ${r}`).join('\n')}\n\n반려된 초안:\n\`\`\`json\n${last}\n\`\`\``;
+    let text: string;
+    try { text = await askClaude(exe, system, user, images, opt.signal); } catch (e) { return emit({ type: 'error', message: e instanceof Error ? e.message : String(e), attempts }); }
+    if (n === 1 || !diffs.length) diffs = extractDiffs(text);
+    let raw: unknown;
+    try { raw = extractJson(text); } catch (e) {
+      reasons = [`답을 JSON으로 읽지 못했습니다: ${e instanceof Error ? e.message : e}. JSON 코드 블록 하나를 쓰세요.`];
+      last = text.slice(0, 4000);
+      attempts.push({ seconds: (performance.now() - ta) / 1000, ok: false, reasons });
+      emit({ type: 'rejected', n, reasons });
+      continue;
+    }
+    last = JSON.stringify(raw, null, 2);
+    const r = checkDesign(raw, 'fast');
+    logDraft('refine', n, text, r.reasons);
+    attempts.push({ seconds: (performance.now() - ta) / 1000, ok: r.ok, reasons: r.reasons });
+    if (r.ok && r.design) {
+      const p = parseDesign(raw);
+      return emit({ type: 'done', design: p.design!, designJson: serializeDesign(p.design!), diffs, attempts, seconds: (performance.now() - t0) / 1000 });
+    }
+    reasons = r.reasons.length ? r.reasons : ['검사기가 반려했습니다.'];
+    emit({ type: 'rejected', n, reasons });
+  }
+  return emit({ type: 'error', message: `고친 설계가 ${max}번 안에 검사를 통과하지 못했습니다. 앞 설계를 그대로 둡니다. 마지막 반려 이유: ${reasons.join(' / ')}`, diffs, attempts });
 }

@@ -5,6 +5,8 @@ import { type Quat, type Vec3, quatAxisAngle, quatConj, quatMul, quatNorm, v3 } 
 import { MotionRig } from './motion.ts';
 import { type Part, type ShapeKind, prepareParts, sceneDistance } from './parts.ts';
 import { type PlantSpec, plantBones } from './planted.ts';
+import type { PartPattern } from './pattern.ts';
+import { type ProfileSpec, profileErrors, profileMinThickness, profileToSize } from './profile.ts';
 import { type Pose, localRotForDirection, parentIndices } from './pose.ts';
 import { type PartSpec, type Skeleton, placeParts } from './skeleton.ts';
 
@@ -22,6 +24,8 @@ export interface ParamDef {
   default: number;
   /** 설명(에이전트 형식 설명에 들어감) */
   note?: string;
+  /** 세부 값: 화면에서는 접힌 칸에 두고, 설계 JSON에는 기본값과 다를 때만 적습니다. */
+  detail?: boolean;
 }
 
 export interface ClipDef { name: string; mode: string; period: number }
@@ -30,9 +34,11 @@ export interface ModeDef { mode: string; label: string }
 export interface Animator {
   readonly parents: Int32Array;
   /** 시간 t(초)의 자세. 같은 t·같은 시작 상태면 같은 자세입니다. 물리 상태는 t까지 1/60초 간격으로 따라잡습니다. */
-  poseAt(t: number, mode: string, opt?: { armsDown?: number }): Pose;
+  poseAt(t: number, mode: string, opt?: { armsDown?: number; gait?: unknown }): Pose;
   /** 화면 미리보기에서 부딪히는 공(XPBD 사슬이 피해 휩니다). 구운 클립에는 쓰지 않습니다. */
   colliders?: { c: Vec3; r: number }[];
+  /** IK로 맞추는 본(legs 틀 다리). 있으면 사용자 움직임의 gait·feet를 받습니다(customMotion.ts GaitDrive). */
+  readonly ikBones?: Set<number>;
 }
 
 export type Params = Record<string, number>;
@@ -80,9 +86,57 @@ export interface PartEdit {
   k?: number;
   /** 웨이트가 섞이는 띠 폭(m) */
   band?: number;
+  /** shape "profile"(윤곽 껍질)의 조절점·각짐·홈. size 대신 씁니다. */
+  profile?: ProfileSpec;
+  /** 둘째 색 무늬(띠·줄·점·홈) */
+  pattern?: PartPattern;
+  /** true면 왼쪽·오른쪽 짝을 하나 더 만듭니다(X를 뒤집고, 본 이름의 Left/Right·L/R을 바꿈) */
+  mirror?: boolean;
+  /** 도형풍 조각에서 고리 각 수(3~64). 있으면 고리를 이은 매끈한 조각으로 만듭니다. */
+  facets?: number;
+  /** 윤곽 껍질 facets의 고리 줄 수(2~64) */
+  rows?: number;
 }
 
-export const SHAPE_SIZE_LEN: Record<ShapeKind, number> = { capsule: 2, ellipsoid: 3, roundCone: 3, roundBox: 4 };
+/** 본·부품 이름의 왼쪽/오른쪽을 바꿉니다. 바뀌지 않으면 같은 이름(가운데 본)을 돌려줍니다. */
+export function mirrorName(n: string): string {
+  if (n.startsWith('Left')) return 'Right' + n.slice(4);
+  if (n.startsWith('Right')) return 'Left' + n.slice(5);
+  const sw = (c: string) => (c === 'L' ? 'R' : 'L');
+  let m = /^(Leg|Arm)([LR])(.*)$/.exec(n);
+  if (m) return m[1] + sw(m[2]) + m[3];
+  m = /^(.*[a-z0-9])([LR])((?:_\w*)?)$/.exec(n); // FinL, Head_eyeL, Horn_L 같은 끝 L/R
+  if (m) return m[1] + sw(m[2]) + m[3];
+  m = /^(.*_)([LR])$/.exec(n);
+  if (m) return m[1] + sw(m[2]);
+  return n;
+}
+
+/** mirror: true인 항목을 짝과 함께 펼칩니다. 짝은 위치 X·회전 Y·Z를 뒤집습니다(본 로컬 축이 좌우 대칭이라 그대로 맞음). */
+export function expandMirrors(edits: PartEdit[]): PartEdit[] {
+  const out: PartEdit[] = [];
+  for (const e of edits) {
+    const { mirror, ...base } = e;
+    out.push(base);
+    if (!mirror) continue;
+    const bone = base.bone === undefined ? undefined : mirrorName(base.bone);
+    let id = mirrorName(base.id);
+    if (id === base.id) id = base.id + 'M';
+    out.push({
+      ...base, id, bone,
+      offset: base.offset ? [-base.offset[0], base.offset[1], base.offset[2]] : base.offset,
+      rotation: base.rotation ? [base.rotation[0], -base.rotation[1], -base.rotation[2]] : base.rotation,
+      // 세로 홈 각도도 좌우를 바꿉니다(0 = 왼쪽 ↔ 180 = 오른쪽).
+      profile: base.profile?.lines ? { ...base.profile, lines: base.profile.lines.map((l) => ({ ...l, angle: 180 - l.angle })) } : base.profile,
+    });
+  }
+  return out;
+}
+
+/** 도형별 size 숫자 수. profile은 size 대신 profile 값을 씁니다(0). */
+export const SHAPE_SIZE_LEN: Record<ShapeKind, number> = { capsule: 2, ellipsoid: 3, roundCone: 3, roundBox: 4, profile: 0 };
+/** 화면 셰이더가 담을 수 있는 윤곽 껍질 수(조절점 8개 기준) */
+export const MAX_PROFILE_PARTS = 6;
 
 export function eulerDegToQuat(e: Vec3): Quat {
   const r = e.map((x) => (x * Math.PI) / 180);
@@ -91,6 +145,7 @@ export function eulerDegToQuat(e: Vec3): Quat {
 
 /** 크기 값이 도형에 맞는지(고칠 문장 목록) */
 export function partSizeErrors(at: string, shape: ShapeKind, size: number[]): string[] {
+  if (shape === 'profile') return [];
   const n = SHAPE_SIZE_LEN[shape];
   if (size.length !== n) return [`${at}.size는 ${shape}에서 숫자 ${n}개입니다.`];
   if (size.some((x) => !(x > 0.0005 && x <= 2))) return [`${at}.size 값은 0.0005~2m여야 합니다.`];
@@ -103,7 +158,7 @@ export function partSizeErrors(at: string, shape: ShapeKind, size: number[]): st
 export function applyPartEdits(sk: Skeleton, specs: PartSpec[], edits: PartEdit[], defaultColor: Vec3): string[] {
   const errors: string[] = [];
   const bones = new Set(sk.bones.map((b) => b.name));
-  for (const e of edits) {
+  for (const e of expandMirrors(edits)) {
     const at = `parts "${e.id}"`;
     const i = specs.findIndex((s) => s.id === e.id);
     if (e.bone !== undefined && !bones.has(e.bone)) { errors.push(`${at}의 본 "${e.bone}"이 없습니다.`); continue; }
@@ -122,17 +177,43 @@ export function applyPartEdits(sk: Skeleton, specs: PartSpec[], edits: PartEdit[
       if (e.color) s.color = e.color;
       if (e.k !== undefined) s.k = e.k;
       if (e.band !== undefined) s.weightBand = e.band;
+      if (e.pattern) s.pattern = e.pattern;
+      if (e.facets) { s.facets = e.facets; s.rows = e.rows; }
+      if (s.shape === 'profile') {
+        if (!e.profile) { errors.push(`${at}: shape "profile"에는 profile 값이 있어야 합니다.`); continue; }
+        const pe = profileErrors(at, e.profile);
+        if (pe.length) { errors.push(...pe); continue; }
+        s.size = profileToSize(e.profile);
+        s.profile = e.profile;
+        if (e.k === undefined) s.k = 0.3 * profileMinThickness(s.size);
+        if (e.band === undefined) s.weightBand = 0.1 * profileMinThickness(s.size);
+      }
       const se = partSizeErrors(at, s.shape, s.size);
       if (se.length) { errors.push(...se); continue; }
       specs[i] = s;
     } else {
+      if (e.shape === 'profile') {
+        if (!e.bone || !e.profile) { errors.push(`${at}: 새 윤곽 껍질에는 bone과 profile이 있어야 합니다.`); continue; }
+        const pe = profileErrors(at, e.profile);
+        if (pe.length) { errors.push(...pe); continue; }
+        if (specs.filter((x) => x.shape === 'profile').length >= MAX_PROFILE_PARTS) { errors.push(`${at}: 윤곽 껍질은 ${MAX_PROFILE_PARTS}개까지입니다.`); continue; }
+        const size = profileToSize(e.profile);
+        specs.push({
+          id: e.id, bone: e.bone, shape: 'profile', offset: e.offset ?? [0, 0, 0], rotation: e.rotation ? eulerDegToQuat(e.rotation) : undefined,
+          // 껍질은 다리 뿌리 같은 이웃 부위를 덮기 쉬워, 웨이트 띠 기본값을 녹임 반경보다 좁게(가장 얇은 곳의 0.1배) 둡니다.
+          size, color: e.color ?? defaultColor, k: e.k ?? 0.3 * profileMinThickness(size), weightBand: e.band ?? 0.1 * profileMinThickness(size), pattern: e.pattern,
+          profile: e.profile, ...(e.facets ? { facets: e.facets, rows: e.rows } : {}),
+        });
+        continue;
+      }
       if (!e.bone || !e.shape || !e.size) { errors.push(`${at}: 새 부품에는 bone, shape, size가 있어야 합니다(바꾸려던 것이면 id가 틀 부품과 같아야 합니다).`); continue; }
       const se = partSizeErrors(at, e.shape, e.size);
       if (se.length) { errors.push(...se); continue; }
       const minS = Math.min(...e.size.slice(0, e.shape === 'capsule' ? 2 : 3));
       specs.push({
         id: e.id, bone: e.bone, shape: e.shape, offset: e.offset ?? [0, 0, 0], rotation: e.rotation ? eulerDegToQuat(e.rotation) : undefined,
-        size: e.size, color: e.color ?? defaultColor, k: e.k ?? 0.3 * minS, weightBand: e.band,
+        size: e.size, color: e.color ?? defaultColor, k: e.k ?? 0.3 * minS, weightBand: e.band, pattern: e.pattern,
+        ...(e.facets ? { facets: e.facets, rows: e.rows } : {}),
       });
     }
   }

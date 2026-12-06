@@ -1,6 +1,6 @@
 {
   "env": {
-    "date": "2026-12-01T02:45:49.552Z",
+    "date": "2026-12-06T13:11:21.195Z",
     "cpu": "Intel(R) Core(TM) i7-8086K CPU @ 4.00GHz",
     "ramGB": 32,
     "os": "Windows_NT 10.0.19045",
@@ -13,126 +13,133 @@
       "id": "core",
       "name": "코어 검사",
       "ok": true,
-      "seconds": 583.9589491999999,
+      "seconds": 635.2561010000001,
       "file": "core.md"
     },
     {
       "id": "joints",
       "name": "관절 부피",
       "ok": true,
-      "seconds": 16.566743300000088,
+      "seconds": 18.448795400000062,
       "file": "joints.md"
     },
     {
       "id": "fps",
       "name": "화면 fps",
       "ok": true,
-      "seconds": 64.23936690000002,
+      "seconds": 63.190833699999956,
       "file": "fps-log.txt"
     },
     {
       "id": "export",
       "name": "GLB 내보내기",
       "ok": true,
-      "seconds": 214.05262809999996,
+      "seconds": 283.3610122,
       "file": "export.md"
     },
     {
       "id": "design-Antler.json",
       "name": "설계 Antler.json",
       "ok": true,
-      "seconds": 2.2222001999999628,
+      "seconds": 2.5465481000000145,
       "file": "design-Antler.md"
     },
     {
       "id": "design-Basic.json",
       "name": "설계 Basic.json",
       "ok": true,
-      "seconds": 1.7519261000000406,
+      "seconds": 1.846494799999986,
       "file": "design-Basic.md"
+    },
+    {
+      "id": "design-DungBeetle.json",
+      "name": "설계 DungBeetle.json",
+      "ok": true,
+      "seconds": 0.5744515000000829,
+      "file": "design-DungBeetle.md"
     },
     {
       "id": "design-Fish.json",
       "name": "설계 Fish.json",
       "ok": true,
-      "seconds": 0.26414769999997223,
+      "seconds": 0.3680299000000814,
       "file": "design-Fish.md"
     },
     {
       "id": "design-Octopus.json",
       "name": "설계 Octopus.json",
       "ok": true,
-      "seconds": 1.139303100000019,
+      "seconds": 1.3059321000000927,
       "file": "design-Octopus.md"
     },
     {
       "id": "design-Planted.json",
       "name": "설계 Planted.json",
       "ok": true,
-      "seconds": 3.1963638999999966,
+      "seconds": 3.5538512999999803,
       "file": "design-Planted.md"
     },
     {
       "id": "design-Snake.json",
       "name": "설계 Snake.json",
       "ok": true,
-      "seconds": 0.26080689999996687,
+      "seconds": 0.3589320000000298,
       "file": "design-Snake.md"
     },
     {
       "id": "design-Spider.json",
       "name": "설계 Spider.json",
       "ok": true,
-      "seconds": 0.33866559999994933,
+      "seconds": 0.4325304999999935,
       "file": "design-Spider.md"
     },
     {
       "id": "design-Stocky.json",
       "name": "설계 Stocky.json",
       "ok": true,
-      "seconds": 1.4189744000000646,
+      "seconds": 1.5441243999999714,
       "file": "design-Stocky.md"
     },
     {
       "id": "design-TallThin.json",
       "name": "설계 TallThin.json",
       "ok": true,
-      "seconds": 2.194228400000022,
+      "seconds": 2.3467580000000305,
       "file": "design-TallThin.md"
     },
     {
       "id": "sprites-lowpolyPieces",
       "name": "스프라이트 lowpolyPieces",
       "ok": true,
-      "seconds": 16.74305249999999,
+      "seconds": 12.457703099999925,
       "file": "sprites-lowpolyPieces.txt"
     },
     {
       "id": "sprites-lowpolyJoined",
       "name": "스프라이트 lowpolyJoined",
       "ok": true,
-      "seconds": 36.13875170000002,
+      "seconds": 33.0739804,
       "file": "sprites-lowpolyJoined.txt"
     },
     {
       "id": "sprites-creatures",
       "name": "스프라이트 비사람형(거미·문어)",
       "ok": true,
-      "seconds": 16.012976599999938,
+      "seconds": 11.771563300000038,
       "file": "sprites-creatures.txt"
     },
     {
       "id": "blender-glb",
       "name": "Blender 불러오기",
       "ok": true,
-      "seconds": 12.107098099999945,
+      "seconds": 4.533113299999852,
       "file": "blender-glb.txt"
     },
     {
       "id": "blender-ik",
       "name": "Blender IK 타깃",
       "ok": true,
-      "seconds": 0.9703241000000853,
+      "seconds": 0.9370058000001591,
       "file": "blender-ik.txt"
     }
   ]

@@ -3,7 +3,8 @@ import { type BodyColors, DEFAULT_COLORS, DEFAULT_HUMANOID, HEIGHT_PARTS, HUMANO
 import { type Animator, type Colors, type CreatureBuild, type ParamDef, type PartEdit, type Params, TEMPLATE_IDS, type TemplateId } from '../core/creature.ts';
 import { HUMANOID_LABELS, TEMPLATES, buildCreature, checkIntact, defaultParams, templateOf } from '../core/templates/index.ts';
 import { type Vec3, mat3MulVec, quatToMat3, v3 } from '../core/math.ts';
-import { prepareParts, sceneDistance } from '../core/parts.ts';
+import { type MotionSpec, cloneMotion, withMotions } from '../core/customMotion.ts';
+import { partExtent, prepareParts, sceneDistance } from '../core/parts.ts';
 import { type MotionRule, PLANT_LIMITS, type PlantSpec, plantBoneNames, plantFromSurface, retargetTip } from '../core/planted.ts';
 import { type PosedSkeleton, applyXf, invertXf, poseParts, posedSkeleton, solvePose } from '../core/pose.ts';
 import { type Part } from '../core/parts.ts';
@@ -43,13 +44,17 @@ let genSource: { bytes: Uint8Array; file: string; hash: string; foldFingers: boo
 const srcMsg = () => (surfaceStyle === 'generated' && genSource ? { sourceBytes: genSource.bytes, foldFingers: genSource.foldFingers } : {});
 /** 자유 부품(설계 JSON parts). 지금은 설계 파일로만 넣습니다. */
 let partEdits: PartEdit[] = [];
+/** 사용자 움직임(설계 JSON motions). 틀 움직임 버튼 뒤에 붙습니다. */
+let motions: MotionSpec[] = [];
+/** 지금 틀 + 사용자 움직임 */
+const tplNow = () => withMotions(templateOf(template), motions);
 let build: CreatureBuild = buildCreature(template, params, planted, bodyColors, useHelpers, partEdits);
 /** 마지막으로 클릭한 몸 표면 자리. 본 심기의 뿌리가 됩니다. */
 let lastHit: { bone: number; point: Vec3; normal: Vec3 } | null = null;
 /** 고른 심은 사슬의 번호(planted 안), 없으면 -1 */
 let selectedPlant = -1;
 // 움직임
-let rig: Animator = templateOf(template).animator(build.skeleton, params, planted);
+let rig: Animator = tplNow().animator(build.skeleton, params, planted);
 let motionMode = 'still';
 let armsDown = 0;
 let animTime = 0;
@@ -84,8 +89,8 @@ function frameCamera(distance = true) {
 function rebuild(keepTarget = false) {
   const prevName = build.skeleton.bones[view.selectedBone]?.name;
   build = buildCreature(template, params, planted, bodyColors, useHelpers, partEdits);
-  rig = templateOf(template).animator(build.skeleton, params, planted);
-  creatureTop = build.parts.reduce((m, p) => Math.max(m, p.position[1] + Math.max(...p.size.slice(0, 3))), 0);
+  rig = tplNow().animator(build.skeleton, params, planted);
+  creatureTop = build.parts.reduce((m, p) => Math.max(m, p.position[1] + partExtent(p)), 0);
   refreshMotionButtons();
   cmp.dirty = true;
   if (cmp.on) scheduleCompareRebuild();
@@ -482,7 +487,7 @@ function exportMesh(st: Style): Promise<{ mesh: Mesh; skin: SkinData; colors: Fl
 async function makeSprites(opt: SpriteOptions = DEFAULT_SPRITE_OPTIONS): Promise<{ canvas: HTMLCanvasElement; meta: SpriteMeta; seconds: number }> {
   const t0 = performance.now();
   const m = await exportMesh(surfaceStyle);
-  const tpl = templateOf(template);
+  const tpl = tplNow();
   const sk = build.skeleton;
   const r = renderSpriteSheet(renderer.gl, meshView, { name: currentDesign().name, style: surfaceStyle, skeleton: sk, animator: () => tpl.animator(sk, params, planted), clips: tpl.clips(params), ...m }, opt);
   // 미리보기 메시를 되돌립니다.
@@ -570,6 +575,7 @@ function currentDesign(): Design {
   d.body = { ...params };
   d.plants = planted.map((p) => ({ ...p }));
   d.parts = partEdits.map((e) => ({ ...e }));
+  d.motions = motions.map((m) => cloneMotion(m));
   d.helpers = template === 'humanoid' && useHelpers;
   d.style = surfaceStyle === 'generated' && !genSource ? 'clay' : surfaceStyle;
   if (d.style === 'generated' && genSource) d.source = { file: genSource.file, hash: genSource.hash, foldFingers: genSource.foldFingers };
@@ -583,6 +589,7 @@ function applyDesign(d: Design) {
   params = { ...d.body };
   planted = d.plants.map((p) => ({ ...p }));
   partEdits = d.parts.map((e) => ({ ...e }));
+  motions = d.motions.map((m) => cloneMotion(m));
   useHelpers = d.template === 'humanoid' ? d.helpers : false;
   ($('helpers') as HTMLInputElement).checked = useHelpers;
   bodyColors = Object.fromEntries(Object.entries(d.palette).map(([k, v]) => [k, hexToRgb(v)]));
@@ -629,6 +636,7 @@ function setTemplate(t: TemplateId) {
   bodyColors = Object.fromEntries(Object.entries(defaultPalette(t)).map(([k, v]) => [k, hexToRgb(v)]));
   planted = [];
   partEdits = [];
+  motions = [];
   if (t !== 'humanoid' && surfaceStyle === 'generated') surfaceStyle = 'clay';
   selectedPlant = -1;
   view.selectedBone = -1;
@@ -645,7 +653,7 @@ function setTemplate(t: TemplateId) {
 /** 움직임 버튼을 틀에 맞춥니다(사슬 틀은 세우기에 따라 바뀜). */
 let motionKey = '';
 function refreshMotionButtons() {
-  const modes = templateOf(template).modes(params);
+  const modes = tplNow().modes(params);
   const key = template + modes.map((m) => m.mode).join(',');
   const humanoid = template === 'humanoid';
   $('armsRow').hidden = !humanoid;
@@ -749,54 +757,118 @@ function renderRefThumbs() {
   });
 }
 
-/** 프롬프트로 만들기: 개발 서버의 /api/prompt-design이 로그인된 Claude Code로 설계를 쓰고 검사기로 판정합니다. */
+/** 다시 보고 고치기용: 지금 설계를 가만히 선 자세로 위·옆·3/4에서 그려 512px JPEG로 돌려줍니다(클레이 레이마칭, 뼈대 표시 없이). */
+function captureViews(): { label: string; image: { mime: 'image/jpeg'; base64: string } }[] {
+  const saved = { yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: [...cam.target] as Vec3 };
+  const keep = { motionMode, animTime, skel: view.showSkeleton, mode: view.mode, scale: renderer.renderScale };
+  motionMode = 'still'; animTime = 0; view.showSkeleton = false; view.mode = 'surface'; renderer.renderScale = 1;
+  applyPose();
+  frameCamera();
+  const views = [
+    { label: '위에서 내려다본 모습, 머리(+Z) 쪽이 그림 위', yaw: Math.PI, pitch: 1.45, zoom: 1.2 },
+    { label: '왼쪽 옆(+X 쪽)에서 본 모습, 머리(+Z) 쪽이 그림 왼쪽', yaw: Math.PI / 2, pitch: 0.05, zoom: 1 },
+    { label: '앞 왼쪽에서 조금 위로 비스듬히 본 3/4 모습', yaw: 0.7, pitch: 0.35, zoom: 1 },
+  ];
+  const dist = cam.distance;
+  const out: ReturnType<typeof captureViews> = [];
+  const c2 = document.createElement('canvas');
+  c2.width = c2.height = 512;
+  const ctx = c2.getContext('2d')!;
+  for (const v of views) {
+    cam.yaw = v.yaw; cam.pitch = v.pitch; cam.distance = dist * v.zoom;
+    renderer.render(cam, style, view);
+    const s = Math.min(canvas.width, canvas.height);
+    ctx.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, 512, 512);
+    out.push({ label: v.label, image: { mime: 'image/jpeg', base64: c2.toDataURL('image/jpeg', 0.88).split(',')[1] } });
+  }
+  Object.assign(cam, saved);
+  motionMode = keep.motionMode; animTime = keep.animTime; view.showSkeleton = keep.skel; view.mode = keep.mode; renderer.renderScale = keep.scale;
+  return out;
+}
+
+/** /api/prompt-design에 보내고 NDJSON 이벤트를 하나씩 넘깁니다. */
+async function postPromptApi(body: unknown, onEvent: (e: Record<string, any>) => void) {
+  const res = await fetch('/api/prompt-design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) throw new Error(res.status === 404 ? 'npm run dev로 켠 화면에서만 됩니다.' : `요청이 실패했습니다(${res.status}).`);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onEvent(JSON.parse(line));
+    }
+  }
+}
+
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** 프롬프트로 만들기: 개발 서버의 /api/prompt-design이 로그인된 Claude Code로 설계를 쓰고 검사기로 판정합니다.
+ *  "다시 보고 고치기"가 1번 이상이면, 결과를 위·옆·3/4로 그려 참고 그림과 함께 다시 보내 고치게 합니다. */
 async function runPrompt() {
   const text = ($<HTMLTextAreaElement>('promptText')).value.trim();
   const out = $('promptStats');
   if (!text && !refImages.length) { out.innerHTML = '<dt>설명</dt><dd class="bad">만들 생물을 적거나 참고 그림을 넣어 주세요.</dd>'; return; }
+  const rounds = Number(($<HTMLSelectElement>('refineRounds')).value) || 0;
   const btn = $<HTMLButtonElement>('promptBtn');
   btn.disabled = true;
   btn.textContent = '만드는 중…';
   const t0 = performance.now();
   const log: string[] = [];
   const show = (extra = '') => { out.innerHTML = log.join('') + extra; };
+  const images = refImages.map((im) => ({ mime: im.mime, base64: im.base64 }));
+  const apply = (designJson: string) => {
+    const p = parseDesign(designJson);
+    if (!p.design) throw new Error(p.errors.join(' '));
+    applyDesign(p.design);
+    frameCamera();
+    return p.design;
+  };
+  let ok = false;
   try {
-    const res = await fetch('/api/prompt-design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, images: refImages.map((im) => ({ mime: im.mime, base64: im.base64 })) }) });
-    if (!res.ok || !res.body) throw new Error(res.status === 404 ? 'npm run dev로 켠 화면에서만 됩니다.' : `요청이 실패했습니다(${res.status}).`);
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i: number;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        const e = JSON.parse(line);
-        if (e.type === 'attempt') show(`<dt>${e.n}번째 초안</dt><dd>쓰는 중…</dd>`);
-        else if (e.type === 'rejected') { log.push(`<dt>${e.n}번째 초안</dt><dd class="bad" title="${(e.reasons as string[]).join(' ').replace(/"/g, "'")}">반려: ${(e.reasons as string[])[0].slice(0, 60)}…</dd>`); show(); }
-        else if (e.type === 'error') { log.push(`<dt>실패</dt><dd class="bad">${e.message}</dd>`); show(); }
+    await postPromptApi({ prompt: text, images }, (e) => {
+      if (e.type === 'attempt') show(`<dt>${e.n}번째 초안</dt><dd>쓰는 중…</dd>`);
+      else if (e.type === 'rejected') { log.push(`<dt>${e.n}번째 초안</dt><dd class="bad" title="${escHtml((e.reasons as string[]).join(' '))}">반려: ${escHtml((e.reasons as string[])[0].slice(0, 60))}…</dd>`); show(); }
+      else if (e.type === 'error') { log.push(`<dt>실패</dt><dd class="bad">${escHtml(e.message)}</dd>`); show(); }
+      else if (e.type === 'done') {
+        const d = apply(e.designJson);
+        ok = true;
+        log.push(`<dt>완성</dt><dd>${d.name} · ${templateOf(d.template).label} · 초안 ${e.attempts.length}번 · ${e.seconds.toFixed(0)}초</dd>`);
+        if (d.notes) log.push(`<dt>설명</dt><dd style="text-align:left">${escHtml(d.notes)}</dd>`);
+        show();
+      }
+    });
+    for (let r = 1; ok && r <= rounds; r++) {
+      btn.textContent = `다시 보고 고치는 중 (${r}/${rounds})…`;
+      await raf(); await raf();
+      const renders = captureViews();
+      let fixed = false;
+      await postPromptApi({ mode: 'refine', prompt: text, images, design: serializeDesign(currentDesign()), renders }, (e) => {
+        if (e.type === 'attempt') show(`<dt>고치기 ${r}</dt><dd>${e.n > 1 ? `${e.n}번째 ` : ''}그림을 견주는 중…</dd>`);
+        else if (e.type === 'rejected') { log.push(`<dt>고치기 ${r}</dt><dd class="bad" title="${escHtml((e.reasons as string[]).join(' '))}">반려: ${escHtml((e.reasons as string[])[0].slice(0, 60))}…</dd>`); show(); }
+        else if (e.type === 'error') { log.push(`<dt>고치기 ${r}</dt><dd class="bad">${escHtml(e.message)}</dd>`); show(); }
         else if (e.type === 'done') {
-          const p = parseDesign(e.designJson);
-          if (!p.design) throw new Error(p.errors.join(' '));
-          applyDesign(p.design);
-          frameCamera();
-          log.push(`<dt>완성</dt><dd>${p.design.name} · ${templateOf(p.design.template).label} · 초안 ${e.attempts.length}번 · ${e.seconds.toFixed(0)}초</dd>`);
-          if (p.design.notes) log.push(`<dt>설명</dt><dd style="text-align:left">${p.design.notes}</dd>`);
+          apply(e.designJson);
+          fixed = true;
+          const diffs = (e.diffs as string[] | undefined) ?? [];
+          log.push(`<dt>고치기 ${r}</dt><dd style="text-align:left">${e.seconds.toFixed(0)}초${diffs.length ? ' · 고친 곳:<br>' + diffs.map((x) => '· ' + escHtml(x)).join('<br>') : ''}</dd>`);
           show();
         }
-      }
+      });
+      if (!fixed) break;
     }
+    if (ok && rounds > 0) { log.push(`<dt>모두</dt><dd>${((performance.now() - t0) / 1000).toFixed(0)}초</dd>`); show(); }
   } catch (err) {
-    log.push(`<dt>실패</dt><dd class="bad">${err instanceof Error ? err.message : String(err)}</dd>`);
+    log.push(`<dt>실패</dt><dd class="bad">${escHtml(err instanceof Error ? err.message : String(err))}</dd>`);
     show();
   }
   btn.disabled = false;
   btn.textContent = '설명대로 만들기';
-  void t0;
 }
 
 /** 매개변수 슬라이더. 사람형은 키(부위 길이의 합) + 부위별 길이 + 폭·굵기 + 손가락, 비사람형은 틀의 매개변수 목록. 길이는 cm로 보여 줍니다. */
@@ -806,12 +878,12 @@ function buildParamUi() {
   paramInputs.clear();
   paramDefs.clear();
   for (const d of templateOf(template).params) paramDefs.set(d.key, d);
-  const mkRange = (label: string, key: string, min: number, max: number, step: number, onInput: (v: number) => void) => {
+  const mkRange = (label: string, key: string, min: number, max: number, step: number, onInput: (v: number) => void, into: HTMLElement = box) => {
     const el = document.createElement('label');
     el.innerHTML = `${label} <output></output><input type="range" min="${min}" max="${max}" step="${step}" />`;
     const input = el.querySelector('input')!;
     input.addEventListener('input', () => onInput(Number(input.value)));
-    box.appendChild(el);
+    into.appendChild(el);
     paramInputs.set(key, { input, out: el.querySelector('output')! });
   };
   if (template === 'humanoid') {
@@ -832,7 +904,15 @@ function buildParamUi() {
       }
     }
   } else {
+    // 세부 값(쌍별 등)은 접힌 칸에 둡니다.
+    let detailBox: HTMLElement | null = null;
     for (const d of templateOf(template).params) {
+      if (d.detail && !detailBox) {
+        const det = document.createElement('details');
+        det.innerHTML = '<summary>세부 값</summary>';
+        box.appendChild(det);
+        detailBox = det;
+      }
       mkRange(d.label, d.key, d.min, d.max, d.step, (v) => {
         const next = { ...params, [d.key]: v };
         const bad = templateOf(template).validate?.(next) ?? [];
@@ -841,7 +921,7 @@ function buildParamUi() {
         params = next;
         syncParamUi();
         rebuild();
-      });
+      }, d.detail && detailBox ? detailBox : box);
     }
   }
   syncParamUi();
@@ -1201,6 +1281,10 @@ requestAnimationFrame(frame);
   /** 확인 스크립트용: 보조 본 웨이트 모양을 바꾸고 비교 메시를 다시 만듭니다. */
   /** 확인 스크립트용: 비교 화면에서 시험 본 색 표시 끄기 */
   cmpHighlight: (on: boolean) => { cmp.highlight = on; },
+  /** 확인 스크립트용: 다시 보고 고치기에 보내는 그림(위·옆·3/4) */
+  views: () => captureViews(),
+  /** 확인 스크립트용: 설계 적용 */
+  design: (json: string) => { const p = parseDesign(json); if (p.design) { applyDesign(p.design); frameCamera(); } return p.errors; },
   helperShape: (shape: HelperShape) => { helperOptions.shape = shape; if (cmp.on) { buildCompareMesh(); updateCompareStats(); } },
   /** 화면 성능 확인: 캔버스 크기, 최근 프레임 간격, GPU 시간, 자세 계산(CPU) 시간 */
   perf: () => {

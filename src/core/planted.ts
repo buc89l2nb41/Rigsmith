@@ -1,7 +1,7 @@
 // 본 직접 심기. 틀이 만든 뼈대에 사용자가 본 사슬을 더합니다(머리카락, 귀, 꼬리, 망토 자락 등).
 // 위치·방향은 부모 본의 로컬 좌표로, 길이·굵기는 미터로 적습니다.
 // 몸 비율이 바뀌면 뿌리를 부모 표면에 다시 붙입니다(plantBones의 surface).
-import { type Vec3, mat3MulVec, mat3TMulVec, quatToMat3, v3 } from './math.ts';
+import { type Vec3, mat3MulVec, mat3TMulVec, quatAxisAngle, quatConj, quatRotate, quatToMat3, v3 } from './math.ts';
 import { type Bone, type PartSpec, type Skeleton, makeBone } from './skeleton.ts';
 
 export type MotionRule =
@@ -36,6 +36,11 @@ export interface PlantSpec {
   droop: number;
   color: Vec3;
   motion: MotionRule;
+  /** 납작한 사슬(날개·지느러미·귀·잎): 뿌리·끝 반폭(m). 있으면 마디가 둥근 상자가 되고, 두께는 radiusRoot·radiusTip입니다. */
+  width?: number;
+  widthTip?: number;
+  /** 납작한 면을 본 축으로 돌리는 각(도). 0이면 수평으로 넓고(날개), 90이면 세로로 넓습니다(지느러미·귀). */
+  twist?: number;
 }
 
 export const PLANT_LIMITS = { segments: [1, 12], length: [0.02, 1.4], radius: [0.003, 0.14] } as const;
@@ -112,7 +117,21 @@ export function plantBones(sk: Skeleton, specs: PlantSpec[], surface?: (p: Vec3)
       const r0 = s.radiusRoot + (s.radiusTip - s.radiusRoot) * (i / segs);
       // 둥근 원뿔은 두 반지름 차이가 길이보다 작아야 합니다.
       const r1 = Math.max(s.radiusRoot + (s.radiusTip - s.radiusRoot) * ((i + 1) / segs), r0 - 0.9 * segLen);
-      parts.push({
+      if (s.width !== undefined && s.width > 0) {
+        // 납작한 마디: 가운데 반폭·두께의 둥근 상자. 이웃 마디와 조금 겹치게 길이를 늘립니다.
+        const wt = s.widthTip ?? s.width;
+        const w = s.width + (wt - s.width) * ((i + 0.5) / segs);
+        const th = Math.max(0.002, (r0 + r1) / 2);
+        const half = segLen / 2 + th * 0.5;
+        const hx = Math.max(w, th);
+        parts.push({
+          id: `${b.name}_0`, bone: b.name, shape: 'roundBox', offset: [0, segLen / 2, 0],
+          rotation: quatAxisAngle([0, 1, 0], flatAngle(b) + ((s.twist ?? 0) * Math.PI) / 180),
+          size: [hx, half, th, Math.min(th, hx, half) * 0.95], color: s.color,
+          k: i === 0 ? Math.min(1.2 * th, 0.05) : 0.4 * th,
+          weightBand: i === 0 ? 0.5 * th : 0.35 * th,
+        });
+      } else parts.push({
         id: `${b.name}_0`,
         bone: b.name,
         shape: 'roundCone',
@@ -129,6 +148,14 @@ export function plantBones(sk: Skeleton, specs: PlantSpec[], surface?: (p: Vec3)
     }
   }
   return { bones, parts, errors };
+}
+
+/** 납작한 마디의 넓은 쪽(로컬 X)을 수평(본과 월드 위에 수직)으로 맞추는 본 축 회전각. 세로 본이면 0 */
+function flatAngle(b: Bone): number {
+  const up = quatRotate(quatConj(b.rotation), [0, 1, 0]);
+  const w: Vec3 = [up[2], 0, -up[0]]; // up × Y (본 로컬)
+  if (Math.hypot(w[0], w[2]) < 1e-6) return 0;
+  return Math.atan2(-w[2], w[0]);
 }
 
 /** 몸 표면의 한 점과 바깥 방향(월드)을 부모 본 기준 심기 사양으로 바꿉니다. */

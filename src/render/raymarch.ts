@@ -3,7 +3,9 @@
 import { type Vec3, v3 } from '../core/math.ts';
 import { type Part, type PreparedPart, SHAPE_ID, prepareParts } from '../core/parts.ts';
 import type { Skeleton } from '../core/skeleton.ts';
-import { OVERLAY_FRAG, OVERLAY_VERT, PART_STRIDE, VERT, fragSource } from './shader.ts';
+import { PROFILE_HEAD, profilePointCount } from '../core/profile.ts';
+import { PATTERN_ID } from '../core/pattern.ts';
+import { MAX_EXTRA, PATTERN_PTR, OVERLAY_FRAG, OVERLAY_VERT, PART_STRIDE, VERT, fragSource } from './shader.ts';
 
 export const MAX_PARTS = 128;
 
@@ -74,6 +76,8 @@ export class RaymarchRenderer {
   private lineCount = 0;
   private pointCount = 0;
   private partData = new Float32Array(MAX_PARTS * PART_STRIDE * 4);
+  /** 윤곽 껍질의 홈·조절점(shader.ts uExtra) */
+  private extraData = new Float32Array(MAX_EXTRA * 4);
   private count = 0;
   private bound: [number, number, number, number] = [0, 1, 0, 1];
   private timer: TimerExt | null;
@@ -102,7 +106,7 @@ export class RaymarchRenderer {
     this.gl = gl;
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
     this.prog = this.link(VERT, fragSource(MAX_PARTS));
-    for (const n of ['uParts', 'uCount', 'uRes', 'uCamPos', 'uCamRot', 'uFocal', 'uBound', 'uNoiseAmp', 'uNoiseFreq', 'uJelly', 'uViewMode', 'uSelBone', 'uPlanes', 'uPlaneCount']) {
+    for (const n of ['uParts', 'uExtra', 'uCount', 'uRes', 'uCamPos', 'uCamRot', 'uFocal', 'uBound', 'uNoiseAmp', 'uNoiseFreq', 'uJelly', 'uViewMode', 'uSelBone', 'uPlanes', 'uPlaneCount']) {
       this.loc[n] = gl.getUniformLocation(this.prog, n);
     }
     this.overlay = this.link(OVERLAY_VERT, OVERLAY_FRAG);
@@ -163,6 +167,9 @@ export class RaymarchRenderer {
     const pps: PreparedPart[] = prepareParts(parts);
     const d = this.partData;
     d.fill(0);
+    const ex = this.extraData;
+    ex.fill(0);
+    let extraAt = 0;
     const lo: Vec3 = [1e9, 1e9, 1e9];
     const hi: Vec3 = [-1e9, -1e9, -1e9];
     pps.forEach((pp, i) => {
@@ -173,8 +180,25 @@ export class RaymarchRenderer {
       d.set([rot[0], rot[3], rot[6], k], o + 4);
       d.set([rot[1], rot[4], rot[7], band], o + 8);
       d.set([rot[2], rot[5], rot[8], parent], o + 12);
-      d.set([part.size[0] ?? 0, part.size[1] ?? 0, part.size[2] ?? 0, part.size[3] ?? 0], o + 16);
-      d.set([...part.color, boneIndex?.get(part.bone) ?? -1], o + 20);
+      if (part.shape === 'profile') {
+        const s = part.size;
+        const n = profilePointCount(s);
+        if (extraAt + 1 + n > MAX_EXTRA) throw new Error(`윤곽 껍질 조절점이 너무 많습니다(화면에 담을 수 있는 칸 ${MAX_EXTRA}개).`);
+        d.set([extraAt, n + s[6], s[0], s[1]], o + 16); // 소수 부분 = 단면 가운데 높이(0.05~0.95)
+        ex.set([s[2], s[3], s[4], s[5]], extraAt * 4);
+        ex.set(s.slice(PROFILE_HEAD, PROFILE_HEAD + n * 4), (extraAt + 1) * 4);
+        extraAt += 1 + n;
+      } else d.set([part.size[0] ?? 0, part.size[1] ?? 0, part.size[2] ?? 0, part.size[3] ?? 0], o + 16);
+      let colorW = boneIndex?.get(part.bone) ?? -1;
+      if (part.pattern && extraAt + 2 <= MAX_EXTRA) {
+        // 무늬 칸이 모자라면 무늬 없이 그립니다(내보내기 정점색에는 들어감).
+        const pt = part.pattern;
+        ex.set([...pt.color, PATTERN_ID[pt.kind]], extraAt * 4);
+        ex.set([pt.size ?? 0.05, pt.count ?? 6, pt.amount ?? 0.5, 0], (extraAt + 1) * 4);
+        colorW = Math.max(0, colorW) + PATTERN_PTR * (extraAt + 1);
+        extraAt += 2;
+      }
+      d.set([...part.color, colorW], o + 20);
       d.set([...bound.center, bound.radius], o + 24);
       for (let a = 0; a < 3; a++) {
         lo[a] = Math.min(lo[a], bound.center[a] - bound.radius - k);
@@ -237,6 +261,7 @@ export class RaymarchRenderer {
     const L = this.loc;
     const b = cameraBasis(cam);
     gl.uniform4fv(L.uParts, this.partData);
+    gl.uniform4fv(L.uExtra, this.extraData);
     gl.uniform1i(L.uCount, this.count);
     gl.uniform2f(L.uRes, this.canvas.width, this.canvas.height);
     gl.uniform3fv(L.uCamPos, b.pos);

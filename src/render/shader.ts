@@ -2,8 +2,12 @@
 // 부품 하나는 vec4 7개로 올립니다.
 //  0: 위치.xyz, 모양 번호   1~3: 월드→로컬 회전 행(R^T 행), 1.w = k, 2.w = 웨이트 띠 폭, 3.w = 부모 부품 번호(-1 없음)
 //  4: 크기                  5: 색.rgb, 본 번호             6: 감싸는 구 중심.xyz, 반지름
+// 윤곽 껍질(모양 4)은 크기 칸에 [uExtra 시작, 점 수, 각짐, 홈 깊이]를 두고, uExtra에 [줄 시작, 줄 끝, 가로 홈 1, 2]와 점 [y, 반폭, 위, 아래]를 둡니다.
 
 export const PART_STRIDE = 7;
+export const MAX_EXTRA = 80;
+/** 색 칸 w = 본 번호 + PATTERN_PTR × (무늬 uExtra 번호 + 1). 무늬가 없으면 본 번호만 */
+export const PATTERN_PTR = 4096;
 
 export const VERT = /* glsl */ `#version 300 es
 in vec2 aPos;
@@ -16,7 +20,9 @@ precision highp float;
 #define MAX_PARTS ${maxParts}
 #define STRIDE ${PART_STRIDE}
 uniform vec4 uParts[MAX_PARTS * STRIDE];
+uniform vec4 uExtra[${MAX_EXTRA}];
 uniform int uCount;
+#define ZERO min(uCount, 0)
 uniform vec2 uRes;
 uniform vec3 uCamPos;
 uniform mat3 uCamRot;
@@ -42,6 +48,76 @@ float sdRoundCone(vec3 p, float r1, float r2, float h) {
   return dot(q, vec2(a, b)) - r1;
 }
 
+// core/profile.ts sdProfile과 같은 식
+vec4 profSection(int o, int n, float y) {
+  int i = 0;
+  for (int k = 0; k < 6; k++) { if (k >= n - 2 || y <= uExtra[o + k + 1].x) break; i = k + 1; }
+  vec4 p0 = uExtra[o + i], p1 = uExtra[o + i + 1];
+  vec4 pa = uExtra[o + max(0, i - 1)], pb = uExtra[o + min(n - 1, i + 2)];
+  float h = p1.x - p0.x;
+  float u = clamp((y - p0.x) / h, 0.0, 1.0);
+  vec3 m0 = (p1.yzw - pa.yzw) / (p1.x - pa.x) * h;
+  vec3 m1 = (pb.yzw - p0.yzw) / (pb.x - p0.x) * h;
+  float u2 = u * u, u3 = u2 * u;
+  vec3 v = (2.0 * u3 - 3.0 * u2 + 1.0) * p0.yzw + (u3 - 2.0 * u2 + u) * m0 + (-2.0 * u3 + 3.0 * u2) * p1.yzw + (u3 - u2) * m1;
+  vec3 dv = ((6.0 * u2 - 6.0 * u) * p0.yzw + (3.0 * u2 - 4.0 * u + 1.0) * m0 + (-6.0 * u2 + 6.0 * u) * p1.yzw + (3.0 * u2 - 2.0 * u) * m1) / h;
+  float w = max(0.001, v.x);
+  float t = v.y, b = v.z;
+  if (t + b < 0.002) { float mm = (t - b) * 0.5; t = mm + 0.001; b = -mm + 0.001; }
+  float slope = max(abs(dv.x), max(abs(dv.y), abs(dv.z)));
+  return vec4(w, t, b, slope);
+}
+
+float sdProfile(vec3 q, vec4 s) {
+  int h0 = int(s.x);
+  int n = int(s.y);
+  int o = h0 + 1;
+  float yA = uExtra[o].x, yB = uExtra[o + n - 1].x;
+  vec4 c = profSection(o, n, clamp(q.y, yA, yB));
+  float ex = 2.0 + 6.0 * clamp(s.z, 0.0, 1.0);
+  // 단면 가운데 높이(아래 0 ~ 위 1)는 점 수의 소수 부분에 담겨 옵니다(raymarch.ts).
+  float zc = -c.z + fract(s.y) * (c.y + c.z);
+  float hh = q.z > zc ? c.y - zc : zc + c.z;
+  float u = abs(q.x) / c.x, v = abs(q.z - zc) / hh;
+  float r = pow(pow(u, ex) + pow(v, ex), 1.0 / ex);
+  float d2;
+  if (r <= 1.0) d2 = (r - 1.0) * min(c.x, min(c.y - zc, zc + c.z));
+  else {
+    float gu = pow(u / r, ex - 1.0) / c.x, gv = pow(v / r, ex - 1.0) / hh;
+    d2 = 0.9 * (r - 1.0) / max(length(vec2(gu, gv)), 1e-9);
+  }
+  d2 /= sqrt(1.0 + c.w * c.w);
+  float dy = max(yA - q.y, q.y - yB);
+  float d = (d2 > 0.0 && dy > 0.0) ? length(vec2(d2, dy)) : max(d2, dy);
+  float depth = s.w;
+  if (depth > 0.0 && abs(d) < depth * 6.0) {
+    vec4 g4 = uExtra[h0];
+    float wid = depth * 4.0;
+    float g = 0.0;
+    if (q.y >= g4.x && q.y <= g4.y && q.z > zc) g = max(g, 1.0 - (q.x / wid) * (q.x / wid));
+    g = max(g, 1.0 - ((q.y - g4.z) / wid) * ((q.y - g4.z) / wid));
+    g = max(g, 1.0 - ((q.y - g4.w) / wid) * ((q.y - g4.w) / wid));
+    if (g > 0.0) d += depth * g * (1.0 - abs(d) / (depth * 6.0));
+  }
+  return d;
+}
+
+// core/profile.ts profileGroove와 같은 식(홈 자리 몫)
+float profGroove(vec3 q, vec4 s) {
+  int h0 = int(s.x);
+  int n = int(s.y);
+  int o = h0 + 1;
+  vec4 c = profSection(o, n, clamp(q.y, uExtra[o].x, uExtra[o + n - 1].x));
+  float zc = -c.z + fract(s.y) * (c.y + c.z);
+  float wid = max(s.w * 4.0, 0.003);
+  vec4 g4 = uExtra[h0];
+  float g = 0.0;
+  if (q.y >= g4.x && q.y <= g4.y && q.z > zc) g = max(g, 1.0 - (q.x / wid) * (q.x / wid));
+  g = max(g, 1.0 - ((q.y - g4.z) / wid) * ((q.y - g4.z) / wid));
+  g = max(g, 1.0 - ((q.y - g4.w) / wid) * ((q.y - g4.w) / wid));
+  return g;
+}
+
 float sdShape(int type, vec3 q, vec4 s) {
   if (type == 0) { q.y -= clamp(q.y, 0.0, s.x); return length(q) - s.y; }
   if (type == 1) {
@@ -50,6 +126,7 @@ float sdShape(int type, vec3 q, vec4 s) {
     return k0 * (k0 - 1.0) / max(k1, 1e-9);
   }
   if (type == 2) return sdRoundCone(q, s.y, s.z, s.x);
+  if (type == 4) return sdProfile(q, s);
   vec3 w = abs(q) - s.xyz + s.w;
   return length(max(w, 0.0)) + min(max(w.x, max(w.y, w.z)), 0.0) - s.w;
 }
@@ -59,6 +136,30 @@ float partDist(int i, vec3 p) {
   vec3 d = p - uParts[o].xyz;
   vec3 q = vec3(dot(uParts[o + 1].xyz, d), dot(uParts[o + 2].xyz, d), dot(uParts[o + 3].xyz, d));
   return sdShape(int(uParts[o].w), q, uParts[o + 4]);
+}
+
+// core/pattern.ts patternFactor와 같은 식. 부품 i의 색(무늬가 있으면 둘째 색을 섞음)
+vec3 partColor(int i, vec3 p) {
+  int o = i * STRIDE;
+  vec4 cw = uParts[o + 5];
+  int ptr = int(cw.w + 0.5) / ${PATTERN_PTR} - 1;
+  if (ptr < 0) return cw.rgb;
+  vec4 pa = uExtra[ptr], pb = uExtra[ptr + 1];
+  vec3 d = p - uParts[o].xyz;
+  vec3 q = vec3(dot(uParts[o + 1].xyz, d), dot(uParts[o + 2].xyz, d), dot(uParts[o + 3].xyz, d));
+  int kind = int(pa.w + 0.5);
+  float amount = clamp(pb.z, 0.0, 1.0);
+  float sz = max(pb.x, 1e-4);
+  float f = 0.0;
+  if (kind == 1) f = smoothstep(1.0 - amount - 0.04, 1.0 - amount + 0.04, 0.5 + 0.5 * sin(6.2831853 * q.y / sz));
+  else if (kind == 2) f = smoothstep(1.0 - amount - 0.04, 1.0 - amount + 0.04, 0.5 + 0.5 * sin(max(1.0, pb.y) * atan(q.z, q.x)));
+  else if (kind == 3) {
+    float k = 6.2831853 / sz;
+    float v = sin(k * q.x + 1.7 * sin(0.7 * k * q.y)) * sin(k * q.y + 1.3) * sin(1.1 * k * q.z + 0.4 + 1.3 * sin(0.6 * k * q.x));
+    float th = 0.6 - 0.6 * amount;
+    f = smoothstep(th - 0.03, th + 0.03, v);
+  } else if (kind == 4) f = profGroove(q, uParts[o + 4]);
+  return mix(cw.rgb, pa.rgb, f);
 }
 
 float skin(vec3 p) {
@@ -87,17 +188,20 @@ float mapBody(vec3 p) {
     float lb = length(p - b.xyz) - b.w;
     if (par < 0) {
       if (lb > d + k) continue;
-      float di = partDist(i, p);
-      d = smin(d, di, k);
-      lastI = i; lastD = di;
     } else {
       vec4 pb = uParts[par * STRIDE + 6];
       if (lb > d + k && length(p - pb.xyz) - pb.w > d + 0.25 * k) continue;
-      float dp = par == lastI ? lastD : partDist(par, p);
-      float di = partDist(i, p);
-      d = min(d, smin(dp, di, k));
-      lastI = i; lastD = di;
     }
+    // partDist를 부르는 곳을 하나로 모읍니다(셰이더 번역기가 함수를 부르는 곳마다 펼쳐 링크가 길어지므로).
+    // j = 0: 부모 부품(앞에서 잰 값이 없을 때만), j = 1: 이 부품
+    float dp = lastD, di = 0.0;
+    int j0 = (par >= 0 && par != lastI) ? 0 : 1;
+    for (int j = j0 + ZERO; j < 2; j++) {
+      float v = partDist(j == 0 ? par : i, p);
+      if (j == 0) dp = v; else di = v;
+    }
+    d = par < 0 ? smin(d, di, k) : min(d, smin(dp, di, k));
+    lastI = i; lastD = di;
   }
   if (d < 0.03) d += skin(p);
   return d;
@@ -126,9 +230,9 @@ vec4 bodyColorWeight(vec3 p) {
     if (length(p - b.xyz) - b.w - dmin >= band) continue;
     float share = 1.0 - smoothstep(0.0, band, partDist(i, p) - dmin);
     if (share <= 0.0) continue;
-    c += share * uParts[o + 5].rgb;
+    c += share * partColor(i, p);
     wsum += share;
-    int bone = int(uParts[o + 5].w + 0.5);
+    int bone = int(mod(uParts[o + 5].w + 0.5, ${PATTERN_PTR}.0));
     if (bone == uSelBone) wsel += share;
     for (int k = 0; k < 4; k++) {
       if (k >= uPlaneCount) break;
@@ -172,9 +276,13 @@ vec2 sphereHit(vec3 ro, vec3 rd, vec4 s) {
 }
 
 vec3 normalAt(vec3 p) {
-  const vec2 e = vec2(1.0, -1.0) * 0.0007;
-  return normalize(e.xyy * mapBody(p + e.xyy) + e.yyx * mapBody(p + e.yyx) +
-                   e.yxy * mapBody(p + e.yxy) + e.xxx * mapBody(p + e.xxx));
+  // 네 점 사면체 차분. 반복문으로 써서 mapBody가 한 번만 펼쳐지게 합니다(ZERO는 번역기가 반복을 풀지 못하게 하는 0).
+  vec3 n = vec3(0.0);
+  for (int i = ZERO; i < 4; i++) {
+    vec3 e = 0.5773 * (2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0);
+    n += e * mapBody(p + e * 0.0007 * 1.7320508);
+  }
+  return normalize(n);
 }
 
 float softShadow(vec3 ro, vec3 rd, float tmax) {
