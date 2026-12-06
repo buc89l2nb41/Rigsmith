@@ -720,6 +720,85 @@ function bindDesignUi() {
   });
 }
 
+// 참고 그림(프롬프트로 만들기): 브라우저에서 1024px 안으로 줄여 base64로 들고 있습니다.
+const refImages: { mime: string; base64: string; url: string; name: string }[] = [];
+async function addRefImage(file: File) {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return;
+  if (refImages.length >= 3) { $('promptStats').innerHTML = '<dt>참고 그림</dt><dd class="bad">3장까지 넣을 수 있습니다.</dd>'; return; }
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k);
+  c.height = Math.round(bmp.height * k);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  const url = c.toDataURL(mime, 0.9);
+  refImages.push({ mime, base64: url.split(',')[1], url, name: file.name || '붙여 넣은 그림' });
+  renderRefThumbs();
+}
+function renderRefThumbs() {
+  const box = $<HTMLDivElement>('refThumbs');
+  box.innerHTML = '';
+  refImages.forEach((im, i) => {
+    const el = document.createElement('div');
+    el.className = 'ref-thumb';
+    el.title = im.name;
+    el.innerHTML = `<img src="${im.url}" alt="참고 그림 ${i + 1}" /><button title="빼기">×</button>`;
+    el.querySelector('button')!.addEventListener('click', () => { refImages.splice(i, 1); renderRefThumbs(); });
+    box.appendChild(el);
+  });
+}
+
+/** 프롬프트로 만들기: 개발 서버의 /api/prompt-design이 로그인된 Claude Code로 설계를 쓰고 검사기로 판정합니다. */
+async function runPrompt() {
+  const text = ($<HTMLTextAreaElement>('promptText')).value.trim();
+  const out = $('promptStats');
+  if (!text && !refImages.length) { out.innerHTML = '<dt>설명</dt><dd class="bad">만들 생물을 적거나 참고 그림을 넣어 주세요.</dd>'; return; }
+  const btn = $<HTMLButtonElement>('promptBtn');
+  btn.disabled = true;
+  btn.textContent = '만드는 중…';
+  const t0 = performance.now();
+  const log: string[] = [];
+  const show = (extra = '') => { out.innerHTML = log.join('') + extra; };
+  try {
+    const res = await fetch('/api/prompt-design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, images: refImages.map((im) => ({ mime: im.mime, base64: im.base64 })) }) });
+    if (!res.ok || !res.body) throw new Error(res.status === 404 ? 'npm run dev로 켠 화면에서만 됩니다.' : `요청이 실패했습니다(${res.status}).`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        const e = JSON.parse(line);
+        if (e.type === 'attempt') show(`<dt>${e.n}번째 초안</dt><dd>쓰는 중…</dd>`);
+        else if (e.type === 'rejected') { log.push(`<dt>${e.n}번째 초안</dt><dd class="bad" title="${(e.reasons as string[]).join(' ').replace(/"/g, "'")}">반려: ${(e.reasons as string[])[0].slice(0, 60)}…</dd>`); show(); }
+        else if (e.type === 'error') { log.push(`<dt>실패</dt><dd class="bad">${e.message}</dd>`); show(); }
+        else if (e.type === 'done') {
+          const p = parseDesign(e.designJson);
+          if (!p.design) throw new Error(p.errors.join(' '));
+          applyDesign(p.design);
+          frameCamera();
+          log.push(`<dt>완성</dt><dd>${p.design.name} · ${templateOf(p.design.template).label} · 초안 ${e.attempts.length}번 · ${e.seconds.toFixed(0)}초</dd>`);
+          if (p.design.notes) log.push(`<dt>설명</dt><dd style="text-align:left">${p.design.notes}</dd>`);
+          show();
+        }
+      }
+    }
+  } catch (err) {
+    log.push(`<dt>실패</dt><dd class="bad">${err instanceof Error ? err.message : String(err)}</dd>`);
+    show();
+  }
+  btn.disabled = false;
+  btn.textContent = '설명대로 만들기';
+  void t0;
+}
+
 /** 매개변수 슬라이더. 사람형은 키(부위 길이의 합) + 부위별 길이 + 폭·굵기 + 손가락, 비사람형은 틀의 매개변수 목록. 길이는 cm로 보여 줍니다. */
 function buildParamUi() {
   const box = $<HTMLDivElement>('params');
@@ -772,6 +851,14 @@ function bindUi() {
   bindDesignUi();
   $<HTMLButtonElement>('exportBtn').addEventListener('click', runExport);
   $<HTMLButtonElement>('spriteBtn').addEventListener('click', runSprites);
+  $('promptBtn').addEventListener('click', () => { void runPrompt(); });
+  $('refPick').addEventListener('click', () => $('refFile').click());
+  $('refFile').addEventListener('change', async () => { for (const f of [...(($('refFile') as HTMLInputElement).files ?? [])]) await addRefImage(f); ($('refFile') as HTMLInputElement).value = ''; });
+  const pt = $<HTMLTextAreaElement>('promptText');
+  pt.addEventListener('dragover', (e) => { e.preventDefault(); pt.classList.add('drop'); });
+  pt.addEventListener('dragleave', () => pt.classList.remove('drop'));
+  pt.addEventListener('drop', async (e) => { e.preventDefault(); pt.classList.remove('drop'); for (const f of [...(e.dataTransfer?.files ?? [])]) await addRefImage(f); });
+  pt.addEventListener('paste', async (e) => { const fs = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/')); if (fs.length) { e.preventDefault(); for (const f of fs) await addRefImage(f); } });
   $('guideBtn').addEventListener('click', () => {
     const d = currentDesign();
     const g = generationGuide({ ...d, style: 'clay' });

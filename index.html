@@ -14,6 +14,14 @@
     <h1>Rigsmith</h1>
     <p class="sub" id="subTitle">사람형 · 클레이</p>
     <label>틀 <select id="template"></select></label>
+    <h2>프롬프트로 만들기</h2>
+    <textarea id="promptText" rows="3" placeholder="예: 등이 둥글고 반짝이는 검은 쇠똥구리, 다리 6개"></textarea>
+    <div class="seg"><button id="refPick">참고 그림 고르기</button></div>
+    <input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+    <div id="refThumbs"></div>
+    <button id="promptBtn" class="wide">설명대로 만들기</button>
+    <p class="hint">이 PC에 로그인된 Claude Code가 설계를 쓰고 검사기가 판정합니다. 반려되면 이유를 보고 다시 써서 최대 4번입니다. 한 번에 15~20초 걸립니다. 참고 그림은 3장까지 고르거나, 설명 칸에 끌어다 놓거나 붙여 넣습니다. npm run dev로 켠 화면에서만 됩니다.</p>
+    <dl id="promptStats" class="mini"></dl>
     <div class="seg" id="styleSeg">
       <button data-style="clay" class="on">클레이</button>
       <button data-style="lowpolyPieces">도형풍 조각</button>
