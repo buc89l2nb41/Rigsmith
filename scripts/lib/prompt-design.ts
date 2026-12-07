@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { checkDesign } from '../../src/core/checks/index.ts';
 import { type Design, defaultDesign, designSchemaText, parseDesign, serializeDesign } from '../../src/core/design.ts';
+import { designMeasures } from '../../src/core/measure.ts';
 
 /** Claude Code 실행 파일: RIGSMITH_CLAUDE → ~/.local/bin → Claude 데스크톱 앱 안 → PATH */
 export function findClaude(): string | null {
@@ -36,16 +37,22 @@ const SYSTEM = () => [
   '- 틀에 없는 부위(꼬리, 귀, 뿔, 더듬이, 머리카락 다발, 날개 같은 막대)는 plants로 심습니다. 부모 본 이름은 아래 본 이름 목록에서 고릅니다.',
   '- 겉모습의 특징(둥근 몸, 큰 머리, 긴 다리 등)은 body 값으로 나타냅니다. 값은 반드시 범위 안에 둡니다.',
   '- 틀 부품만으로 모양이 모자라면 parts로 도형을 더하거나 크기를 바꿀 수 있습니다. 필요할 때만 씁니다.',
-  '- 등껍질·통통한 몸통·배처럼 앞뒤로 폭과 높이가 바뀌는 덩어리는 parts에 shape "profile"(윤곽 껍질)을 쓰고, 그 자리에 있던 틀 부품(예: legs의 Body_0, Abdomen_0)은 remove로 뺍니다. 딱지날개 사이 줄은 seam, 앞가슴과 날개 경계는 rings로 홈을 팝니다.',
+  '- 등껍질·통통한 몸통·배처럼 앞뒤로 폭과 높이가 바뀌는 덩어리는 parts에 shape "profile"(윤곽 껍질)을 쓰고, 그 자리에 있던 틀 부품(예: legs의 Body_0, Abdomen_0)은 remove로 뺍니다. 딱지날개 사이 줄은 seam, 앞가슴과 날개 경계는 rings로 홈을 팝니다. abdomen을 0으로 두면 Abdomen_0은 처음부터 없으니 remove하지 않습니다. 부위마다 무늬가 다르면(예: 매끈한 앞가슴과 줄무늬 딱지날개) 윤곽 껍질을 둘로 나눠 이어 붙입니다. 이때 profile y가 클수록 본 끝점 쪽(legs Body는 머리 쪽)인 것을 확인합니다.',
   '- legs 틀은 앞다리·뒷다리 길이(frontLegScale, backLegScale), 앞다리 굵기(frontLegThick), 발 부채꼴(legSweep), 앞다리 이빨(frontTeeth)로 다리 모양을 쌍마다 다르게 할 수 있습니다. 쌍 하나만 다르게 하려면 세부 값 pair{N}Length·pair{N}Thick·pair{N}Teeth 등을 씁니다.',
+  '- 장난감·만화풍 딱정벌레처럼 껍질이 큰 곤충은 다리를 짧고 굵게 합니다: legLength는 몸통 길이의 0.5~0.7배, legRadius는 legLength의 0.08~0.12배, rideHeight 0.3~0.45, footReach 0.4~0.55. 무릎이 껍질 위로 솟으면 거미처럼 보입니다. 옆에서 볼 때 무릎은 껍질 가장자리 높이 아래여야 합니다.',
   '- 다리 관절 자리를 정확히 맞춰야 하면 legs body에 legRig 1과 rigBody·rigHead·pair{N}HipX… 값을 씁니다. 발이 공 위에 올라가는 같은 동작은 motions의 gait·feet로 만듭니다.',
   '- 날개·지느러미·귀·잎처럼 납작한 부위는 plants에 width(반폭)와 twist를 줍니다. 막대로 두지 않습니다.',
   '- 눈·뿔·볼처럼 좌우 한 쌍인 부품은 parts에 한쪽만 적고 mirror: true를 줍니다.',
   '- 점박이·줄무늬·띠·홈 색은 해당 부품에 pattern으로 둘째 색을 줍니다(예: 무당벌레 점은 spots, 딱지날개 사이 어두운 줄은 groove).',
   '- 설명에 특별한 동작(공 굴리기, 날갯짓, 앞발 비비기, 꼬리 흔들기 등)이 있으면 motions로 클립을 만듭니다. 좌우가 함께 움직이면 key에 mirror: true를 줍니다.',
+  '- 참고 그림이 있으면 값을 쓰기 전에 몸통 앞뒤 길이를 1로 놓고 몸통 폭·높이, 머리 크기, 눈 지름, 다리 굵기, 엉덩이에서 발끝까지 옆 거리, 바닥에서 몸 아래까지 높이를 어림하고, 그 비율에 맞춰 값을 정합니다. 그림이 과장한 부위(큰 눈, 굵은 앞다리)는 과장한 대로 따릅니다.',
+  '- 참고 그림이 매끈한 장난감·게임 모델처럼 보이면 style "lowpolyPieces"에 부품마다 facets를 줍니다(큰 껍질 24~48, 다리 마디 8, 눈 16, 작은 돌기 6~8). 틀 부품도 id로 facets만 바꿀 수 있습니다.',
+  '- 끝이 둥글게 닫히는 덩어리는 profile curve "loft"로 첫·끝 점 반폭을 0으로 두고 그 바로 안쪽(0.004~0.01m)에 점을 하나 더 둡니다. center 0.35~0.45면 위가 둥글고 아래가 납작한 단면입니다.',
+  '  예(통통한 물고기 몸, 본 Spine_1 기준): {"id":"Belly","bone":"Spine_1","shape":"profile","facets":32,"rows":14,"profile":{"curve":"loft","points":[[-0.12,0,0.02,0.02],[-0.115,0.03,0.05,0.04],[-0.06,0.05,0.08,0.06],[0.04,0.045,0.07,0.05],[0.1,0.02,0.03,0.025],[0.11,0,0.012,0.012]],"squareness":0.1,"center":0.45}}',
+  '- 만화풍 큰 눈은 흰자 ellipsoid + 눈동자(흰자 지름의 0.6~0.7배, 흰자 앞으로 반지름의 절반쯤) + 반짝이는 작은 흰 점을 mirror로 둡니다.',
   '- 색은 설명에 맞춰 palette에 "#rrggbb"로 적습니다.',
   '- name은 설명을 나타내는 영문 이름(PascalCase, 40자 이하)입니다.',
-  '- style은 사용자가 각진·로우폴리를 말하면 "lowpolyPieces", 아니면 "clay"입니다. "generated"는 쓰지 않습니다.',
+  '- style은 사용자가 각진·로우폴리를 말하거나 참고 그림이 매끈한 장난감·게임 모델이면 "lowpolyPieces", 아니면 "clay"입니다. "generated"는 쓰지 않습니다.',
   '- notes에 무엇을 어떻게 나타냈는지 한국어 한두 문장으로 적습니다.',
   '- 너무 가는 부위, 서로 닿는 다리·팔, 몸에서 떨어진 부품은 검사기가 반려합니다. 무리한 극단값은 피합니다.',
   '',
@@ -78,6 +85,8 @@ function askClaude(exe: string, system: string, user: string, images: RefImage[]
     const onAbort = () => { p.kill(); rej(new Error('취소했습니다.')); };
     signal?.addEventListener('abort', onAbort, { once: true });
     p.on('error', (e) => rej(e));
+    // 취소로 Claude Code를 끈 뒤 남은 입력을 쓰다 나는 오류(EOF·EPIPE)가 개발 서버를 멈추지 않게 받습니다.
+    p.stdin.on('error', (e) => { if (!signal?.aborted) rej(e); });
     p.on('exit', (code) => {
       signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) return;
@@ -173,7 +182,11 @@ function extractDiffs(text: string): string[] {
  * 다시 보고 고치기: 지금 설계를 그린 그림을 참고 그림·설명과 함께 보내 차이를 적고 설계를 고치게 합니다.
  * 고친 설계도 검사기를 통과해야 하며, 반려되면 이유를 보고 최대 4번까지 씁니다.
  */
-export async function refineDesign(prompt: string, designJson: string, renders: RenderView[], opt: { maxAttempts?: number; signal?: AbortSignal; onEvent?: (e: PromptEvent) => void; images?: RefImage[] } = {}): Promise<PromptEvent> {
+/**
+ * 다시 보고 고치기. 지금 설계와 그 설계를 그린 그림을 설명·참고 그림에 견주어 고칩니다.
+ * opt.request가 있으면 사용자가 결과를 보고 적은 고칠 점(예: "눈을 더 크게, 등에 세로 줄")을 먼저 반영합니다.
+ */
+export async function refineDesign(prompt: string, designJson: string, renders: RenderView[], opt: { maxAttempts?: number; signal?: AbortSignal; onEvent?: (e: PromptEvent) => void; images?: RefImage[]; request?: string } = {}): Promise<PromptEvent> {
   const t0 = performance.now();
   const emit = (e: PromptEvent) => { opt.onEvent?.(e); return e; };
   const exe = findClaude();
@@ -184,18 +197,31 @@ export async function refineDesign(prompt: string, designJson: string, renders: 
     ...refs.map((_, i) => `${i + 1}번 그림: 사용자가 준 참고 그림`),
     ...renders.map((r, i) => `${refs.length + i + 1}번 그림: 지금 설계를 Rigsmith로 그린 것(${r.label})`),
   ].join('\n');
+  let measures: string[] = [];
+  try { const pd = parseDesign(designJson); if (pd.design) measures = designMeasures(pd.design); } catch { measures = []; }
   const base = [
     `설명: ${prompt || '(글 설명 없음, 참고 그림을 보고 만드세요)'}`,
     '',
     '함께 보낸 그림',
     order,
     '',
+    ...(opt.request ? [
+      '사용자가 지금 결과를 보고 고쳐 달라고 한 점',
+      opt.request,
+      '',
+      '- 위 요청을 가장 먼저, 빠짐없이 반영합니다. 요청이 설명·참고 그림과 다르면 요청을 따릅니다.',
+      '- 요청에 없는 곳은 그림과 크게 다를 때만 고칩니다.',
+      '- 요청을 지금 도구로 그대로 만들 수 없으면 가장 가까운 방법을 쓰고, 그 사실을 고친 곳 줄에 적습니다.',
+    ] : []),
     '지금 설계를 그린 그림을 ' + (refs.length ? '참고 그림과 설명에' : '설명에') + ' 견주어 보고, 모양이 다른 곳을 고칩니다.',
-    '- 먼저 코드 블록 앞에 다른 곳을 "- "로 시작하는 줄로 3~6개 적습니다(몸 비율, 부위 크기·위치·개수, 다리 길이·방향, 색 순서로 중요한 것부터). 한 줄은 40자 안팎으로 짧게 씁니다.',
+    ...(refs.length ? ['- 먼저 참고 그림에서 몸통(껍질) 앞뒤 길이를 1로 놓고 몸통 폭·높이, 머리 길이·폭, 눈 지름, 다리마다 엉덩이에서 발끝까지 옆 거리, 바닥에서 몸 아래까지 높이를 어림합니다. 아래 "지금 설계를 잰 값"을 같은 기준으로 바꿔 견주고, 차이가 큰 것부터 고칩니다.'] : []),
+    '- 코드 블록 앞에 다른 곳을 "- "로 시작하는 줄로 3~6개 적습니다(몸 비율, 부위 크기·위치·개수, 다리 길이·방향, 색 순서로 중요한 것부터). 참고 비율과 지금 비율 숫자를 함께 적습니다(예: "- 몸통 폭/길이 0.55 → 0.75: 껍질 반폭 키움"). 한 줄은 60자 안팎입니다.',
     '- 그다음 고친 설계 JSON 전체를 ```json 코드 블록 하나로 씁니다. 블록 뒤에는 아무것도 쓰지 않습니다.',
+    '- "동작 …" 그림이 있으면 그 동작이 설명대로 보이는지 봅니다: 몸이 너무 기울거나 땅(그림 아래 바닥)에 파묻히지 않는지, 디딜 발이 땅에 닿는지, 든 발이 설명한 자리에 있는지. 다르면 그 동작의 keys·gait·feet를 고칩니다.',
     '- 이미 잘 맞는 곳은 바꾸지 않습니다. 틀(template)은 꼭 필요할 때만 바꿉니다.',
     '- 이 단계에서는 시스템 프롬프트의 "블록 밖에는 아무것도 쓰지 않습니다"보다 이 안내를 따릅니다.',
     '',
+    ...(measures.length ? ['지금 설계를 잰 값(도형풍 조각 겉면 기준, cm, 앞 +Z, 왼쪽 +X, 바닥 y = 0)', ...measures.map((m) => `- ${m}`), ''] : []),
     '지금 설계',
     '```json',
     designJson.trim(),

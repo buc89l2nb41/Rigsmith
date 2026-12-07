@@ -19,6 +19,7 @@ import { createHashLike } from '../core/checks/hash.ts';
 import { generationGuide } from '../core/genPrompt.ts';
 import { type Design, defaultDesign, defaultPalette, designRadius, hexToRgb, parseDesign, rgbToHex, serializeDesign } from '../core/design.ts';
 import { type HelperShape, helperOptions, helperTriples, jointPlanes, prepareWeights, weightsAt } from '../core/weights.ts';
+import { initUi, toast } from './ui.ts';
 import { type Camera, RaymarchRenderer, type StyleParams, type ViewParams, cameraBasis, screenRay, worldToScreen } from '../render/raymarch.ts';
 
 // ?render: 그림 전용(MCP 그림 도구가 씀). 패널을 숨깁니다.
@@ -318,7 +319,7 @@ function renderPlantEditor() {
 /** 비교 화면은 왼쪽 패널을 피해 그립니다(캔버스 픽셀). */
 function panelInset(): number {
   const r = document.getElementById('panel')!.getBoundingClientRect();
-  return Math.round((r.right + 8) * (canvas.width / canvas.clientWidth));
+  return Math.round(Math.max(0, r.right + 8 - canvas.getBoundingClientRect().left) * (canvas.width / canvas.clientWidth));
 }
 
 let cmpTimer = 0;
@@ -419,7 +420,7 @@ function rebuildLowpoly() {
 }
 
 function updateStyleStats() {
-  $('subTitle').textContent = `사람형 · ${STYLE_LABEL[surfaceStyle]}`;
+  updateSubTitle();
   $('styleStats').innerHTML = surfaceStyle === 'clay' ? '' :
     `<dt>삼각형</dt><dd>${lp.ready ? lp.triangles.toLocaleString() : '—'}</dd><dt>정점</dt><dd>${lp.ready ? lp.verts.toLocaleString() : '—'}</dd><dt>메시</dt><dd>${lp.info}</dd>`;
 }
@@ -534,7 +535,8 @@ function runExport() {
     btn.disabled = false;
     btn.textContent = 'GLB 내보내기';
     worker.terminate();
-    if (!d.ok) { $('exportStats').innerHTML = `<dt>실패</dt><dd>${d.error}</dd>`; return; }
+    if (!d.ok) { $('exportStats').innerHTML = `<dt>실패</dt><dd>${d.error}</dd>`; toast('내보내지 못했습니다', 'bad'); return; }
+    toast(`GLB ${d.files.length}개를 내려받았습니다`, 'ok');
     for (const f of d.files as { name: string; bytes: Uint8Array }[]) {
       const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: 'model/gltf-binary' }));
       const a = document.createElement('a');
@@ -757,8 +759,11 @@ function renderRefThumbs() {
   });
 }
 
-/** 다시 보고 고치기용: 지금 설계를 가만히 선 자세로 위·옆·3/4에서 그려 512px JPEG로 돌려줍니다(클레이 레이마칭, 뼈대 표시 없이). */
-function captureViews(): { label: string; image: { mime: 'image/jpeg'; base64: string } }[] {
+/** 다시 보고 고치기용: 지금 설계를 가만히 선 자세로 위·옆·3/4·정면에서 그리고, 설계에 적은 동작마다 옆 모습 두 장면을 더해 512px JPEG로 돌려줍니다(뼈대 표시 없이).
+ *  도형풍 표면이면 내보낼 메시 그대로(면·줄무늬 색이 보이게), 아니면 클레이 레이마칭으로 그립니다. */
+async function captureViews(): Promise<{ label: string; image: { mime: 'image/jpeg'; base64: string } }[]> {
+  if (surfaceStyle !== 'clay') for (let i = 0; i < 600 && !lp.ready; i++) await new Promise((r) => setTimeout(r, 100));
+  const useMesh = surfaceStyle !== 'clay' && lp.ready;
   const saved = { yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: [...cam.target] as Vec3 };
   const keep = { motionMode, animTime, skel: view.showSkeleton, mode: view.mode, scale: renderer.renderScale };
   motionMode = 'still'; animTime = 0; view.showSkeleton = false; view.mode = 'surface'; renderer.renderScale = 1;
@@ -768,18 +773,40 @@ function captureViews(): { label: string; image: { mime: 'image/jpeg'; base64: s
     { label: '위에서 내려다본 모습, 머리(+Z) 쪽이 그림 위', yaw: Math.PI, pitch: 1.45, zoom: 1.2 },
     { label: '왼쪽 옆(+X 쪽)에서 본 모습, 머리(+Z) 쪽이 그림 왼쪽', yaw: Math.PI / 2, pitch: 0.05, zoom: 1 },
     { label: '앞 왼쪽에서 조금 위로 비스듬히 본 3/4 모습', yaw: 0.7, pitch: 0.35, zoom: 1 },
+    { label: '정면(+Z 쪽)에서 본 모습, 생물의 왼쪽(+X)이 그림 오른쪽', yaw: 0, pitch: 0.1, zoom: 1 },
   ];
   const dist = cam.distance;
-  const out: ReturnType<typeof captureViews> = [];
+  const out: Awaited<ReturnType<typeof captureViews>> = [];
+  if (useMesh) { renderer.resize(); meshView.setPose(posed!.skin); }
   const c2 = document.createElement('canvas');
   c2.width = c2.height = 512;
   const ctx = c2.getContext('2d')!;
   for (const v of views) {
     cam.yaw = v.yaw; cam.pitch = v.pitch; cam.distance = dist * v.zoom;
-    renderer.render(cam, style, view);
+    if (useMesh) meshView.renderSingle(cam, canvas.width, canvas.height, -1);
+    else renderer.render(cam, style, view);
     const s = Math.min(canvas.width, canvas.height);
     ctx.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, 512, 512);
     out.push({ label: v.label, image: { mime: 'image/jpeg', base64: c2.toDataURL('image/jpeg', 0.88).split(',')[1] } });
+  }
+  // 설계에 적은 동작마다(4개까지) 왼쪽 옆에서 1/4·3/4 주기 두 장면을 한 그림에 나란히 그립니다. 고치는 쪽이 동작 자세도 보게 합니다.
+  const clips = tplNow().clips(params);
+  const own = currentDesign().motions.map((m) => clips.find((c) => c.name === m.name)).filter((c): c is NonNullable<typeof c> => !!c).slice(0, 4);
+  for (const c of own) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 512, 512);
+    [0.25, 0.75].forEach((f, k) => {
+      motionMode = c.mode;
+      animTime = 4 + c.period * f;
+      applyPose();
+      if (useMesh) meshView.setPose(posed!.skin);
+      cam.yaw = Math.PI / 2; cam.pitch = 0.05; cam.distance = dist * 0.85;
+      if (useMesh) meshView.renderSingle(cam, canvas.width, canvas.height, -1);
+      else renderer.render(cam, style, view);
+      const s = Math.min(canvas.width, canvas.height);
+      ctx.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, k * 256, 128, 256, 256);
+    });
+    out.push({ label: `동작 "${c.name}" 왼쪽 옆 모습(머리 +Z가 그림 왼쪽): 왼쪽 반 ${(c.period * 0.25).toFixed(2)}초, 오른쪽 반 ${(c.period * 0.75).toFixed(2)}초`, image: { mime: 'image/jpeg', base64: c2.toDataURL('image/jpeg', 0.88).split(',')[1] } });
   }
   Object.assign(cam, saved);
   motionMode = keep.motionMode; animTime = keep.animTime; view.showSkeleton = keep.skel; view.mode = keep.mode; renderer.renderScale = keep.scale;
@@ -813,14 +840,14 @@ const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 async function runPrompt() {
   const text = ($<HTMLTextAreaElement>('promptText')).value.trim();
   const out = $('promptStats');
-  if (!text && !refImages.length) { out.innerHTML = '<dt>설명</dt><dd class="bad">만들 생물을 적거나 참고 그림을 넣어 주세요.</dd>'; return; }
+  if (!text && !refImages.length) { toast('만들 생물을 적거나 참고 그림을 넣어 주세요', 'bad'); $('promptText').focus(); return; }
   const rounds = Number(($<HTMLSelectElement>('refineRounds')).value) || 0;
   const btn = $<HTMLButtonElement>('promptBtn');
   btn.disabled = true;
   btn.textContent = '만드는 중…';
   const t0 = performance.now();
   const log: string[] = [];
-  const show = (extra = '') => { out.innerHTML = log.join('') + extra; };
+  const show = (extra = '') => { out.innerHTML = log.join('') + extra; revealLog(out); };
   const images = refImages.map((im) => ({ mime: im.mime, base64: im.base64 }));
   const apply = (designJson: string) => {
     const p = parseDesign(designJson);
@@ -846,7 +873,7 @@ async function runPrompt() {
     for (let r = 1; ok && r <= rounds; r++) {
       btn.textContent = `다시 보고 고치는 중 (${r}/${rounds})…`;
       await raf(); await raf();
-      const renders = captureViews();
+      const renders = await captureViews();
       let fixed = false;
       await postPromptApi({ mode: 'refine', prompt: text, images, design: serializeDesign(currentDesign()), renders }, (e) => {
         if (e.type === 'attempt') show(`<dt>고치기 ${r}</dt><dd>${e.n > 1 ? `${e.n}번째 ` : ''}그림을 견주는 중…</dd>`);
@@ -869,6 +896,57 @@ async function runPrompt() {
   }
   btn.disabled = false;
   btn.textContent = '설명대로 만들기';
+  toast(ok ? `만들었습니다 · ${((performance.now() - t0) / 1000).toFixed(0)}초` : '만들지 못했습니다. 진행 기록을 보세요.', ok ? 'ok' : 'bad');
+}
+
+/** 진행 기록을 화면에 보이게 하고 맨 아래(새 줄)로 내립니다. */
+function revealLog(out: HTMLElement) {
+  out.scrollTop = out.scrollHeight;
+  out.closest('.card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/** 고칠 점대로 고치기: 지금 화면의 설계를 그린 그림과 함께 보내, 사용자가 결과를 보고 적은 고칠 점을 먼저 반영하게 합니다.
+ *  설명 칸·참고 그림이 있으면 함께 보내 요청 밖의 곳을 견주는 기준으로 씁니다. 어떤 설계에도 씁니다. */
+async function runFix() {
+  const request = ($<HTMLTextAreaElement>('fixText')).value.trim();
+  const text = ($<HTMLTextAreaElement>('promptText')).value.trim();
+  const out = $('promptStats');
+  if (!request) { toast('고칠 점을 적어 주세요', 'bad'); $('fixText').focus(); return; }
+  const btn = $<HTMLButtonElement>('fixBtn');
+  btn.disabled = true;
+  btn.classList.add('busy');
+  btn.textContent = '고치는 중…';
+  let fixedOk = false;
+  const log: string[] = [`<dt>고칠 점</dt><dd style="text-align:left">${escHtml(request)}</dd>`];
+  const show = (extra = '') => { out.innerHTML = log.join('') + extra; revealLog(out); };
+  show();
+  try {
+    await raf(); await raf();
+    const renders = await captureViews();
+    const images = refImages.map((im) => ({ mime: im.mime, base64: im.base64 }));
+    await postPromptApi({ mode: 'refine', prompt: text, request, images, design: serializeDesign(currentDesign()), renders }, (e) => {
+      if (e.type === 'attempt') show(`<dt>고치기</dt><dd>${e.n > 1 ? `${e.n}번째 ` : ''}쓰는 중…</dd>`);
+      else if (e.type === 'rejected') { log.push(`<dt>고치기</dt><dd class="bad" title="${escHtml((e.reasons as string[]).join(' '))}">반려: ${escHtml((e.reasons as string[])[0].slice(0, 60))}…</dd>`); show(); }
+      else if (e.type === 'error') { log.push(`<dt>고치기</dt><dd class="bad">${escHtml(e.message)}</dd>`); show(); }
+      else if (e.type === 'done') {
+        const p = parseDesign(e.designJson);
+        if (!p.design) throw new Error(p.errors.join(' '));
+        applyDesign(p.design);
+        frameCamera();
+        const diffs = (e.diffs as string[] | undefined) ?? [];
+        fixedOk = true;
+        log.push(`<dt>고침</dt><dd style="text-align:left">${e.seconds.toFixed(0)}초${diffs.length ? ' · 고친 곳:<br>' + diffs.map((x) => '· ' + escHtml(x)).join('<br>') : ''}</dd>`);
+        show();
+      }
+    });
+  } catch (err) {
+    log.push(`<dt>실패</dt><dd class="bad">${escHtml(err instanceof Error ? err.message : String(err))}</dd>`);
+    show();
+  }
+  btn.disabled = false;
+  btn.classList.remove('busy');
+  btn.textContent = '고칠 점대로 고치기';
+  toast(fixedOk ? '고쳤습니다' : '고치지 못했습니다. 앞 설계를 그대로 둡니다.', fixedOk ? 'ok' : 'bad');
 }
 
 /** 매개변수 슬라이더. 사람형은 키(부위 길이의 합) + 부위별 길이 + 폭·굵기 + 손가락, 비사람형은 틀의 매개변수 목록. 길이는 cm로 보여 줍니다. */
@@ -932,6 +1010,7 @@ function bindUi() {
   $<HTMLButtonElement>('exportBtn').addEventListener('click', runExport);
   $<HTMLButtonElement>('spriteBtn').addEventListener('click', runSprites);
   $('promptBtn').addEventListener('click', () => { void runPrompt(); });
+  $('fixBtn').addEventListener('click', () => { void runFix(); });
   $('refPick').addEventListener('click', () => $('refFile').click());
   $('refFile').addEventListener('change', async () => { for (const f of [...(($('refFile') as HTMLInputElement).files ?? [])]) await addRefImage(f); ($('refFile') as HTMLInputElement).value = ''; });
   const pt = $<HTMLTextAreaElement>('promptText');
@@ -988,7 +1067,7 @@ function bindUi() {
   $('arms').addEventListener('input', () => { armsDown = Number($('arms').value); $('armsOut').value = armsDown.toFixed(2); });
   $('armsOut').value = armsDown.toFixed(2);
 
-  // 끌기 = 돌리기(심은 사슬 끝점 위에서 시작하면 끝점 옮기기), 짧은 클릭 = 본 고르기, 휠 = 거리
+  // 끌기 = 돌리기(심은 사슬 끝점 위에서 시작하면 끝점 옮기기), 짧은 클릭 = 본 고르기, 휠 = 거리. 자리는 캔버스 기준(offsetX)입니다(캔버스가 패널 오른쪽에서 시작).
   let drag: { x: number; y: number; moved: number; tip: number; depth: number } | null = null;
   canvas.addEventListener('pointerdown', (e) => {
     let tip = -1;
@@ -996,7 +1075,7 @@ function bindUi() {
     if (selectedPlant >= 0 && view.showSkeleton) {
       const t = plantTip(selectedPlant);
       const sp = t && worldToScreen(cam, t, canvas.clientWidth, canvas.clientHeight);
-      if (t && sp && Math.hypot(sp.x - e.clientX, sp.y - e.clientY) < 14) {
+      if (t && sp && Math.hypot(sp.x - e.offsetX, sp.y - e.offsetY) < 14) {
         tip = selectedPlant;
         depth = v3.dot(v3.sub(t, cameraBasis(cam).pos), cameraBasis(cam).fwd);
       }
@@ -1006,7 +1085,7 @@ function bindUi() {
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (drag && drag.moved < 4 && drag.tip < 0) pickAt(e.clientX, e.clientY);
+    if (drag && drag.moved < 4 && drag.tip < 0) pickAt(e.offsetX, e.offsetY);
     if (drag && drag.tip >= 0) renderPlantEditor();
     drag = null;
   });
@@ -1015,7 +1094,7 @@ function bindUi() {
     drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
     if (drag.tip >= 0) {
       // 끝점을 카메라와 마주 보는 평면(처음 깊이) 위에서 옮깁니다.
-      const { ro, rd } = screenRay(cam, e.clientX, e.clientY, canvas.clientWidth, canvas.clientHeight);
+      const { ro, rd } = screenRay(cam, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight);
       const f = cameraBasis(cam).fwd;
       const t = drag.depth / Math.max(1e-6, v3.dot(rd, f));
       const s = planted[drag.tip];
@@ -1271,6 +1350,7 @@ window.rigsmithBench = {
 };
 
 bindUi();
+initUi();
 rebuild();
 requestAnimationFrame(frame);
 

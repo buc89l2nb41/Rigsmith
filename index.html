@@ -10,89 +10,186 @@
 <body>
   <canvas id="view"></canvas>
   <div id="cmpLabels" hidden><span>LBS · GLB 표준</span><span>DQS · 툴 화면 전용</span></div>
+
+  <!-- 위 막대: 이름과 화면 보기 설정 -->
+  <header id="topbar">
+    <div class="brand">
+      <button id="panelToggle" class="icon-btn" title="패널 접기·펴기 ( [ )" aria-label="패널 접기·펴기">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
+      <span class="logo">Rigsmith</span>
+      <span class="sub" id="subTitle">사람형 · 클레이</span>
+    </div>
+    <div class="toolbar">
+      <div class="seg pill" id="styleSeg" title="표면 스타일 (Q W E)">
+        <button data-style="clay" class="on">클레이</button>
+        <button data-style="lowpolyPieces">도형풍 조각</button>
+        <button data-style="lowpolyJoined">도형풍 이은</button>
+        <button data-style="generated" id="genStyleBtn" hidden>생성 메시</button>
+      </div>
+      <div class="seg pill" id="mode" title="표면 / 웨이트 보기 (R)">
+        <button data-mode="surface" class="on">표면</button>
+        <button data-mode="weight">웨이트</button>
+      </div>
+      <label class="switch" title="뼈대 보기 (B)"><input id="skel" type="checkbox" checked /><span></span>뼈대</label>
+    </div>
+  </header>
+
   <aside id="panel">
-    <h1>Rigsmith</h1>
-    <p class="sub" id="subTitle">사람형 · 클레이</p>
-    <label>틀 <select id="template"></select></label>
-    <h2>프롬프트로 만들기</h2>
-    <textarea id="promptText" rows="3" placeholder="예: 등이 둥글고 반짝이는 검은 쇠똥구리, 다리 6개"></textarea>
-    <div class="seg"><button id="refPick">참고 그림 고르기</button></div>
-    <input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
-    <div id="refThumbs"></div>
-    <label>다시 보고 고치기 <select id="refineRounds"><option value="0">안 함</option><option value="1" selected>1번</option><option value="2">2번</option><option value="3">3번</option></select></label>
-    <button id="promptBtn" class="wide">설명대로 만들기</button>
-    <p class="hint">이 PC에 로그인된 Claude Code가 설계를 쓰고 검사기가 판정합니다. 반려되면 이유를 보고 다시 써서 최대 4번입니다. 한 번에 15~20초 걸립니다. 참고 그림은 3장까지 고르거나, 설명 칸에 끌어다 놓거나 붙여 넣습니다. 다시 보고 고치기는 만든 결과를 위·옆·3/4로 그려 참고 그림·설명과 견주어 고치게 합니다. 고치기 한 번에 35~55초가 더 걸립니다(2026-12-06 쇠똥구리 시험). npm run dev로 켠 화면에서만 됩니다.</p>
-    <dl id="promptStats" class="mini"></dl>
-    <div class="seg" id="styleSeg">
-      <button data-style="clay" class="on">클레이</button>
-      <button data-style="lowpolyPieces">도형풍 조각</button>
-      <button data-style="lowpolyJoined">도형풍 이은</button>
-      <button data-style="generated" id="genStyleBtn" hidden>생성 메시</button>
+    <nav class="tabs" role="tablist">
+      <button data-tab="make" class="on" role="tab" title="만들기 (1)">
+        <svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z" /></svg>만들기</button>
+      <button data-tab="shape" role="tab" title="모양 (2)">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="5" /><rect x="11" y="11" width="9" height="9" rx="2" /></svg>모양</button>
+      <button data-tab="rig" role="tab" title="리깅 (3)">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2" /><circle cx="18" cy="9" r="2.2" /><circle cx="10" cy="18" r="2.2" /><path d="M7.8 7l8.3 1.6M16.8 10.8l-5.4 5.6" /></svg>리깅</button>
+      <button data-tab="file" role="tab" title="파일·내보내기 (4)">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" /><path d="M5 19h14" /></svg>내보내기</button>
+    </nav>
+
+    <div class="tab-body">
+      <!-- 만들기 -->
+      <section data-pane="make" class="on">
+        <div class="card">
+          <label class="field">틀 <select id="template"></select></label>
+        </div>
+
+        <div class="card hero">
+          <div class="card-head"><h2>프롬프트로 만들기</h2><span class="tag">Claude Code</span></div>
+          <textarea id="promptText" rows="4" placeholder="만들 생물을 적어 주세요. 예: 등이 둥글고 반짝이는 검은 쇠똥구리, 다리 6개"></textarea>
+          <div class="ref-row">
+            <div id="refThumbs"></div>
+            <button id="refPick" class="ghost small" title="참고 그림 3장까지. 설명 칸에 끌어다 놓거나 붙여 넣어도 됩니다.">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M21 16l-5-5-8 8" /></svg>참고 그림</button>
+          </div>
+          <input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+          <div class="row">
+            <label class="inline" title="만든 결과를 네 방향과 동작 장면으로 그려 참고 그림·설명과 견주어 고치게 합니다. 한 번에 30~60초가 더 걸립니다.">다시 보고 고치기
+              <select id="refineRounds"><option value="0">안 함</option><option value="1" selected>1번</option><option value="2">2번</option><option value="3">3번</option></select></label>
+          </div>
+          <button id="promptBtn" class="primary">설명대로 만들기</button>
+          <p class="kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>고칠 점 적기</h2></div>
+          <textarea id="fixText" rows="3" placeholder="결과를 보고 고칠 점. 예: 눈을 더 크고 툭 튀어나오게, 등에 세로 줄무늬 여러 개"></textarea>
+          <button id="fixBtn" class="secondary">고칠 점대로 고치기</button>
+          <p class="kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
+        </div>
+
+        <div class="card log-card">
+          <div class="card-head"><h2>진행 기록</h2></div>
+          <dl id="promptStats" class="log"><dt>대기</dt><dd>설명을 적고 만들기를 누르면 여기에 초안·반려·고친 곳이 쌓입니다.</dd></dl>
+        </div>
+
+        <details class="help">
+          <summary>어떻게 동작하나요?</summary>
+          <p>이 PC에 로그인된 Claude Code가 설계를 쓰고 검사기가 판정합니다. 반려되면 이유를 보고 다시 써서 최대 4번입니다. 한 번에 15~20초 걸립니다.</p>
+          <p>다시 보고 고치기는 결과를 위·옆·3/4·정면과 동작 장면으로 그려 참고 그림·설명과 견주어 고치게 합니다. 고치기 한 번에 35~55초가 더 걸립니다(2026-12-06 쇠똥구리 시험).</p>
+          <p>고칠 점대로 고치기는 지금 화면의 설계를 그림과 함께 보내, 적은 고칠 점을 먼저 반영하게 합니다. npm run dev로 켠 화면에서만 됩니다.</p>
+        </details>
+      </section>
+
+      <!-- 모양 -->
+      <section data-pane="shape">
+        <div class="card">
+          <div class="card-head"><h2>모양</h2></div>
+          <div id="params"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>재질</h2></div>
+          <div class="colors" id="colors"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>미리보기</h2></div>
+          <dl id="styleStats" class="mini"></dl>
+          <label>렌더 배율 <output id="scaleOut"></output>
+            <input id="scale" type="range" min="0.4" max="1" step="0.05" value="0.75" /></label>
+          <p class="hint">낮추면 빨라지고 조금 흐려집니다. 화면에만 쓰이고 GLB와는 상관없습니다.</p>
+          <label>젤리 정도 <output id="jellyOut"></output>
+            <input id="jelly" type="range" min="0" max="1" step="0.05" value="0.3" /></label>
+        </div>
+      </section>
+
+      <!-- 리깅 -->
+      <section data-pane="rig">
+        <div class="card">
+          <div class="card-head"><h2>본</h2></div>
+          <label class="field"><select id="bone"></select></label>
+          <p class="hint">몸을 클릭하면 그 자리를 가장 많이 움직이는 본이 골라집니다. 위 막대에서 웨이트 보기로 바꾸면 영향 범위가 색으로 보입니다.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>본 심기</h2></div>
+          <button id="plantAdd" class="secondary" disabled>고른 자리에 본 사슬 더하기</button>
+          <p class="hint">몸을 클릭해 자리를 고른 뒤 누릅니다. 분홍 사슬의 끝점을 끌면 방향과 길이가 바뀝니다.</p>
+          <div id="plantEditor"></div>
+          <p id="plantErrors" class="err"></p>
+        </div>
+        <div class="card" id="cmpSection">
+          <div class="card-head"><h2>관절 비교</h2><span class="tag">LBS · DQS</span></div>
+          <button id="cmpToggle" class="secondary">메시를 뽑아 비교 화면 켜기</button>
+          <label class="switch"><input id="helpers" type="checkbox" checked /><span></span>관절 보조 본 (절반 회전)</label>
+          <label class="field">시험 관절 <select id="cmpTest"></select></label>
+          <label>굽힘 <output id="cmpAmtOut"></output>
+            <input id="cmpAmt" type="range" min="0" max="1" step="0.01" value="1" /></label>
+          <dl id="cmpStats" class="mini"></dl>
+        </div>
+      </section>
+
+      <!-- 파일·내보내기 -->
+      <section data-pane="file">
+        <div class="card">
+          <div class="card-head"><h2>설계</h2></div>
+          <label class="field">이름 <input id="designName" type="text" value="Character" /></label>
+          <div class="seg">
+            <button id="designSave">저장</button>
+            <button id="designLoad">불러오기</button>
+            <button id="designCheck">검사</button>
+          </div>
+          <input id="designFile" type="file" accept=".json,application/json,.glb" multiple hidden />
+          <dl id="checkStats" class="mini"></dl>
+          <p class="hint">생성 메시 설계는 설계 JSON과 원본 메시 GLB(_source.glb)를 함께 고릅니다.</p>
+        </div>
+        <div class="card hero">
+          <div class="card-head"><h2>내보내기</h2></div>
+          <button id="exportBtn" class="primary">GLB 내보내기</button>
+          <dl id="exportStats" class="mini"></dl>
+          <p class="hint">보조 본 있는 판은 툴이 구운 클립·Morphysics용, 없는 판은 엔진에서 다른 사람형 클립을 옮겨 붙일 때 씁니다.</p>
+          <button id="spriteBtn" class="secondary">스프라이트 시트 (PNG + JSON)</button>
+          <dl id="spriteStats" class="mini"></dl>
+          <p class="hint">GLB와 같은 메시·클립을 8방향 정사영으로 그립니다. 배경은 투명합니다.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>생성 메시</h2><span class="tag">이미지 → 3D</span></div>
+          <button id="guideBtn" class="secondary">생성 요청 문장 만들기</button>
+          <textarea id="guideText" rows="8" readonly hidden></textarea>
+          <button id="genImport" class="secondary">생성 GLB 가져오기 (사람형으로 리깅)</button>
+          <input id="genFile" type="file" accept=".glb,model/gltf-binary" hidden />
+          <dl id="genStats" class="mini"></dl>
+          <button id="genDownload" class="secondary" hidden>원본 메시 GLB 내려받기 (설계와 함께 보관)</button>
+          <details class="help">
+            <summary>생성 메시란?</summary>
+            <p>이미지 생성기·3D 생성 모델(TRELLIS, 유료 3D 생성 서비스 등)에 넣을 영어 요청 문장, 피할 것, 주의사항을 지금 설계(틀·비율·색·심은 사슬)에서 씁니다. 기준 그림은 명령줄 npm run gen-guide가 함께 만듭니다.</p>
+            <p>가져오기는 생성 GLB를 꽉 찬 한 겹으로 다시 뽑고, 팔 길이를 맞춘 뒤 도형 몸의 웨이트를 옮깁니다. 붙은 네 손가락은 손으로 묶습니다. 사진에서 바로 만들려면 명령줄 npm run photo-to-design을 씁니다.</p>
+          </details>
+        </div>
+      </section>
     </div>
-    <dl id="styleStats" class="mini"></dl>
-    <div class="seg" id="mode">
-      <button data-mode="surface" class="on">표면</button>
-      <button data-mode="weight">웨이트</button>
-    </div>
-    <label class="check"><input id="skel" type="checkbox" checked /> 뼈대 보기</label>
-    <label>본 <select id="bone"></select></label>
-    <p class="hint">몸을 클릭하면 그 자리를 가장 많이 움직이는 본이 골라집니다.</p>
-    <h2>움직임</h2>
-    <div class="seg" id="motion"></div>
-    <button id="ballBtn" class="wide">공 떨어뜨리기 (촉수·팔이 피해 휨)</button>
-    <label id="armsRow">팔 내리기 <output id="armsOut"></output>
-      <input id="arms" type="range" min="0" max="1" step="0.05" value="0" /></label>
-    <div id="cmpSection">
-    <h2>관절 비교 (LBS · DQS)</h2>
-    <button id="cmpToggle" class="wide">메시를 뽑아 비교 화면 켜기</button>
-    <label class="check"><input id="helpers" type="checkbox" checked /> 관절 보조 본 (절반 회전)</label>
-    <label>시험 관절 <select id="cmpTest"></select></label>
-    <label>굽힘 <output id="cmpAmtOut"></output>
-      <input id="cmpAmt" type="range" min="0" max="1" step="0.01" value="1" /></label>
-    <dl id="cmpStats" class="mini"></dl>
-    </div>
-    <h2>본 심기</h2>
-    <button id="plantAdd" class="wide" disabled>고른 자리에 본 사슬 더하기</button>
-    <p class="hint">몸을 클릭해 자리를 고른 뒤 누릅니다. 분홍 사슬의 끝점을 끌면 방향과 길이가 바뀝니다.</p>
-    <div id="plantEditor"></div>
-    <p id="plantErrors" class="err"></p>
-    <h2>설계</h2>
-    <label>이름 <input id="designName" type="text" value="Character" /></label>
-    <div class="seg">
-      <button id="designSave">저장</button>
-      <button id="designLoad">불러오기</button>
-      <button id="designCheck">검사</button>
-    </div>
-    <input id="designFile" type="file" accept=".json,application/json,.glb" multiple hidden />
-    <p class="hint">생성 메시 설계는 설계 JSON과 원본 메시 GLB(_source.glb)를 함께 고릅니다.</p>
-    <h2>생성 메시 (이미지 → 3D)</h2>
-    <button id="guideBtn" class="wide">생성 요청 문장 만들기 (지금 설계 기준)</button>
-    <p class="hint">이미지 생성기·3D 생성(TRELLIS, 유료 3D 생성 서비스 등)에 넣을 영어 요청 문장, 피할 것, 주의사항을 지금 설계(틀·비율·색·심은 사슬)에서 씁니다. 기준 그림은 명령줄 npm run gen-guide가 함께 만듭니다.</p>
-    <textarea id="guideText" rows="8" readonly hidden></textarea>
-    <button id="genImport" class="wide">생성 GLB 가져오기 (사람형으로 리깅)</button>
-    <input id="genFile" type="file" accept=".glb,model/gltf-binary" hidden />
-    <p class="hint">이미지 → 3D 생성 모델(예: TRELLIS)이 만든 GLB를 꽉 찬 한 겹으로 다시 뽑고, 팔 길이를 맞춘 뒤 도형 몸의 웨이트를 옮깁니다. 붙은 네 손가락은 손으로 묶습니다. 사진에서 바로 만들려면 명령줄 npm run photo-to-design을 씁니다.</p>
-    <dl id="genStats" class="mini"></dl>
-    <button id="genDownload" class="wide" hidden>원본 메시 GLB 내려받기 (설계와 함께 보관)</button>
-    <dl id="checkStats" class="mini"></dl>
-    <h2>내보내기</h2>
-    <button id="exportBtn" class="wide">GLB 내보내기</button>
-    <p class="hint">보조 본 있는 판: 툴이 구운 클립·Morphysics용. 없는 판: 엔진에서 다른 사람형 클립을 옮겨 붙일 때.</p>
-    <dl id="exportStats" class="mini"></dl>
-    <button id="spriteBtn" class="wide">스프라이트 시트 (PNG + JSON)</button>
-    <p class="hint">GLB와 같은 메시·걷기·숨쉬기 클립을 8방향에서 정사영으로 그립니다. 배경은 투명합니다.</p>
-    <dl id="spriteStats" class="mini"></dl>
-    <h2>모양</h2>
-    <div id="params"></div>
-    <h2>재질</h2>
-    <div class="colors" id="colors"></div>
-    <label>렌더 배율 <output id="scaleOut"></output>
-      <input id="scale" type="range" min="0.4" max="1" step="0.05" value="0.75" /></label>
-    <p class="hint">낮추면 빨라지고 조금 흐려집니다. 화면 미리보기에만 쓰이고 GLB와는 상관없습니다.</p>
-    <label>젤리 정도 <output id="jellyOut"></output>
-      <input id="jelly" type="range" min="0" max="1" step="0.05" value="0.3" /></label>
-    <dl id="stats"></dl>
   </aside>
+
+  <!-- 아래 막대: 움직임 -->
+  <div id="dock">
+    <div class="seg pill" id="motion"></div>
+    <button id="ballBtn" class="ghost small" title="공을 떨어뜨리면 촉수·팔이 피해 휩니다">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6" /><path d="M12 2v3M9 4l3 3 3-3" /></svg><span class="label">공 떨어뜨리기</span></button>
+    <label id="armsRow" class="inline-range">팔 내리기 <input id="arms" type="range" min="0" max="1" step="0.05" value="0" /><output id="armsOut"></output></label>
+  </div>
+
+  <!-- 오른쪽 아래: 수치 -->
+  <dl id="stats"></dl>
+  <div id="toast" role="status" aria-live="polite"></div>
+
   <script type="module" src="/src/app/main.ts"></script>
 </body>
 </html>

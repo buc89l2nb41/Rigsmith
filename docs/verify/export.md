@@ -1,6 +1,6 @@
 # 내보내기 검사
 
-- 날짜: 2026-12-06T13:05:02.202Z
+- 날짜: 2026-12-06T14:20:36.206Z
 
 | 설계 | 판 | 파일 | 크기 | 본 | 정점 | 삼각형 | 웨이트 합≠1 | 웨이트 0 | 잘못된 본 번호 | 클립 | 해시(2회) |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
@@ -32,22 +32,22 @@
 
 | 설계 | 틀 · 스타일 | 질량 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Humanoid | humanoid · clay | 70.63kg | 4.2mm | 302,060 | 40,000 | 1 | 70.6L | 18/18 | mesh 9.9s, decimate 4.2s, colors 0.1s, variantHelpers 0.2s, variantNoHelpers 0.1s |
-| HumanoidPlanted | humanoid · clay | 72.13kg | 4.2mm | 323,212 | 40,000 | 1 | 72.1L | 18/18 | mesh 20.8s, decimate 4.8s, colors 0.1s, variantHelpers 0.4s, variantNoHelpers 0.3s |
-| Stocky | humanoid · clay | 98.42kg | 4.2mm | 326,448 | 40,000 | 1 | 98.4L | 18/18 | mesh 15.5s, decimate 5.4s, colors 0.1s, variantHelpers 0.2s, variantNoHelpers 0.1s |
-| PiecesPlanted | humanoid · lowpolyPieces | 68.77kg | 4.2mm | 2,388 | 2,388 | 46 | 68.8L | 18/18 | mesh 0.0s, variantHelpers 0.3s, variantNoHelpers 0.3s |
+| Humanoid | humanoid · clay | 70.63kg | 4.2mm | 302,060 | 40,000 | 1 | 70.6L | 18/18 | mesh 9.5s, decimate 4.0s, colors 0.1s, variantHelpers 0.2s, variantNoHelpers 0.1s |
+| HumanoidPlanted | humanoid · clay | 72.13kg | 4.2mm | 323,212 | 40,000 | 1 | 72.1L | 18/18 | mesh 13.1s, decimate 4.7s, colors 0.1s, variantHelpers 0.4s, variantNoHelpers 0.3s |
+| Stocky | humanoid · clay | 98.42kg | 4.2mm | 326,448 | 40,000 | 1 | 98.4L | 18/18 | mesh 9.7s, decimate 4.5s, colors 0.1s, variantHelpers 0.2s, variantNoHelpers 0.1s |
+| PiecesPlanted | humanoid · lowpolyPieces | 68.77kg | 4.2mm | 2,388 | 2,388 | 46 | 68.8L | 18/18 | mesh 0.0s, variantHelpers 0.3s, variantNoHelpers 0.2s |
 | PiecesStocky | humanoid · lowpolyPieces | 103.69kg | 4.2mm | 1,668 | 1,668 | 41 | 103.7L | 18/18 | mesh 0.0s, variantHelpers 0.1s, variantNoHelpers 0.1s |
-| JoinedPlanted | humanoid · lowpolyJoined | 71.57kg | 4.2mm | 323,212 | 3,000 | 1 | 71.6L | 18/18 | meshAndDecimate 27.8s, colors 0.0s, variantHelpers 0.3s, variantNoHelpers 0.3s |
-| JoinedStocky | humanoid · lowpolyJoined | 97.81kg | 4.2mm | 326,448 | 3,000 | 1 | 97.8L | 18/18 | meshAndDecimate 22.5s, colors 0.0s, variantHelpers 0.1s, variantNoHelpers 0.1s |
-| Snake | chain · clay | 5.09kg | 6.7mm | 18,412 | 18,412 | 1 | 5.1L | — | mesh 0.5s, decimate 0.0s, colors 0.0s, variant 0.0s |
-| Tentacle | chain · clay | 7.58kg | 9.0mm | 12,148 | 12,148 | 1 | 7.6L | — | mesh 0.3s, decimate 0.0s, colors 0.0s, variant 0.0s |
-| Octopus | radial · clay | 22.03kg | 4.8mm | 110,692 | 40,000 | 1 | 22.0L | — | mesh 8.0s, decimate 0.6s, colors 0.1s, variant 0.2s |
+| JoinedPlanted | humanoid · lowpolyJoined | 71.57kg | 4.2mm | 323,212 | 3,000 | 1 | 71.6L | 18/18 | meshAndDecimate 18.9s, colors 0.0s, variantHelpers 0.3s, variantNoHelpers 0.2s |
+| JoinedStocky | humanoid · lowpolyJoined | 97.81kg | 4.2mm | 326,448 | 3,000 | 1 | 97.8L | 18/18 | meshAndDecimate 15.3s, colors 0.0s, variantHelpers 0.1s, variantNoHelpers 0.1s |
+| Snake | chain · clay | 5.09kg | 6.7mm | 18,412 | 18,412 | 1 | 5.1L | — | mesh 0.3s, decimate 0.0s, colors 0.0s, variant 0.0s |
+| Tentacle | chain · clay | 7.58kg | 9.0mm | 12,148 | 12,148 | 1 | 7.6L | — | mesh 0.2s, decimate 0.0s, colors 0.0s, variant 0.0s |
+| Octopus | radial · clay | 22.03kg | 4.8mm | 110,692 | 40,000 | 1 | 22.0L | — | mesh 5.1s, decimate 0.6s, colors 0.1s, variant 0.2s |
 | OctopusPieces | radial · lowpolyPieces | 20.01kg | 4.8mm | 2,984 | 2,984 | 24 | 20.0L | — | mesh 0.0s, variant 0.1s |
-| Starfish | radial · clay | 3.36kg | 5.3mm | 23,132 | 23,132 | 1 | 3.4L | — | mesh 0.7s, decimate 0.0s, colors 0.0s, variant 0.1s |
-| Spider | legs · clay | 6.17kg | 4.0mm | 70,092 | 40,000 | 1 | 6.2L | — | mesh 2.8s, decimate 0.3s, colors 0.1s, variant 0.1s |
-| Dog | legs · clay | 30.61kg | 9.9mm | 22,736 | 22,736 | 1 | 30.6L | — | mesh 0.5s, decimate 0.0s, colors 0.0s, variant 0.0s |
-| Fish | spineWave · clay | 4.92kg | 2.3mm | 124,876 | 40,000 | 1 | 4.9L | — | mesh 3.0s, decimate 3.4s, colors 0.1s, variant 0.1s |
-| Antler | branch · clay | 17.29kg | 6.8mm | 85,540 | 40,000 | 1 | 17.3L | — | mesh 3.9s, decimate 0.4s, colors 0.1s, variant 0.1s |
+| Starfish | radial · clay | 3.36kg | 5.3mm | 23,132 | 23,132 | 1 | 3.4L | — | mesh 0.4s, decimate 0.0s, colors 0.0s, variant 0.1s |
+| Spider | legs · clay | 6.17kg | 4.0mm | 70,092 | 40,000 | 1 | 6.2L | — | mesh 1.9s, decimate 0.3s, colors 0.1s, variant 0.1s |
+| Dog | legs · clay | 30.61kg | 9.9mm | 22,736 | 22,736 | 1 | 30.6L | — | mesh 0.4s, decimate 0.0s, colors 0.0s, variant 0.0s |
+| Fish | spineWave · clay | 4.92kg | 2.3mm | 124,876 | 40,000 | 1 | 4.9L | — | mesh 3.0s, decimate 3.3s, colors 0.0s, variant 0.1s |
+| Antler | branch · clay | 17.29kg | 6.8mm | 85,540 | 40,000 | 1 | 17.3L | — | mesh 3.7s, decimate 0.4s, colors 0.1s, variant 0.1s |
 
 조각 방식은 부품마다 따로 떨어진 조각이라 덩어리가 여럿이고, 부피는 겹친 조각 부피의 합입니다. "뽑은 삼각형"은 만든 그대로의 수입니다.
 
