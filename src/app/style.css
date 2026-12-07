@@ -332,3 +332,7 @@ body.light {
 body.light .logo { background: linear-gradient(100deg, #1e1d27 10%, var(--accent) 60%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; }
 body.light input[type="range"]::-webkit-slider-thumb { background: #fff; }
 body.light #cmpLabels span { color: #fff; }
+
+/* 생성 메시 가져오기 옵션(비사람형) */
+.gen-opts { display: grid; gap: 6px; margin-bottom: 8px; }
+.gen-opts input[type="number"] { width: 72px; }

@@ -8,9 +8,11 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Page } from 'playwright-core';
 import { createHashLike } from '../../src/core/checks/hash.ts';
 import { type Design, colorsOf, defaultDesign, parseDesign, serializeDesign } from '../../src/core/design.ts';
-import { SOLIDIFY_DEFAULTS, fitHumanoid, parseGltfMesh, solidify, sourceStats, weldWithColors } from '../../src/core/generated.ts';
+import type { TemplateId } from '../../src/core/creature.ts';
+import type { Facing } from '../../src/core/fitTemplates.ts';
+import { SOLIDIFY_DEFAULTS, parseGltfMesh, sourceStats } from '../../src/core/generated.ts';
+import { importMesh } from '../../src/core/importMesh.ts';
 import { writeStaticGlb } from '../../src/core/glb.ts';
-import { type HumanoidParams, humanoidHeight } from '../../src/core/humanoid.ts';
 import { decodePng } from './png.ts';
 
 export const RIGSMITH_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -115,8 +117,23 @@ export function runTrellis(png: string, outGlb: string, faces: number, resolutio
   });
 }
 
-export interface ImportOptions { name: string; base?: Design; height?: number; cell?: number; close?: number; foldFingers?: boolean; outDir: string }
-export interface ImportResult { design: Design; designFile: string; sourceFile: string; stats: ReturnType<typeof sourceStats>; rawTriangles: number; inTriangles: number; texture: string; report: { meshTipX: number; meshArmY: number; proxyTipX: number; proxyArmY: number }; seconds: number }
+export interface ImportOptions {
+  name: string; base?: Design; height?: number; cell?: number; close?: number; foldFingers?: boolean; outDir: string;
+  /** 틀(base가 있으면 base의 틀). 기본 사람형 */
+  template?: TemplateId;
+  /** 비사람형: 가장 긴 쪽(m). 없으면 틀 몸 크기 */
+  size?: number;
+  /** 비사람형: 앞 방향 */
+  facing?: Facing;
+}
+export interface ImportResult {
+  design: Design; designFile: string; sourceFile: string; stats: ReturnType<typeof sourceStats>; rawTriangles: number; inTriangles: number; texture: string;
+  /** 사람형 맞춤 값(비사람형은 없음) */
+  report?: { meshTipX: number; meshArmY: number; proxyTipX: number; proxyArmY: number };
+  /** 사람이 읽는 맞춤 결과(모든 틀) */
+  fitLines: string[];
+  seconds: number;
+}
 
 /** 원본 메시 파일 경로를 설계에 적을 모양으로: Rigsmith 폴더 안이면 상대 경로(/), 밖이면 절대 경로 */
 export function sourcePathForDesign(file: string): string {
@@ -127,31 +144,28 @@ export function sourcePathForDesign(file: string): string {
 /** 생성 GLB → 원본 메시 + 설계 JSON. 다시 뽑은 메시가 한 덩어리가 아니면 오류를 던집니다. */
 export function importGenerated(glb: Uint8Array, glbName: string, o: ImportOptions): ImportResult {
   const t0 = performance.now();
-  const base = o.base ?? defaultDesign(o.name);
-  const body = base.body as unknown as HumanoidParams;
-  const height = o.height ?? humanoidHeight(body);
-  const cell = o.cell ?? SOLIDIFY_DEFAULTS.cell;
+  const template = o.base?.template ?? o.template ?? 'humanoid';
+  const base = o.base ?? defaultDesign(o.name, template);
   const raw = parseGltfMesh(glb);
   const tex = raw.image && raw.image.mime === 'image/png' ? decodePng(raw.image.bytes) : null;
-  const welded = weldWithColors(raw, tex);
-  const solid = solidify(welded, { ...SOLIDIFY_DEFAULTS, height, cell, close: o.close ?? SOLIDIFY_DEFAULTS.close });
-  const stats = sourceStats(solid.mesh);
-  if (stats.components !== 1) throw Object.assign(new Error(`다시 뽑은 메시가 ${stats.components}덩어리입니다(부피 ${stats.volumeL.toFixed(1)}L). 생성 메시 표면에 큰 구멍이 있을 수 있습니다. close 값을 키워 보세요(지금 ${o.close ?? SOLIDIFY_DEFAULTS.close}칸).`), { code: 'bad_input' });
-  const fit = fitHumanoid(solid.mesh, body, colorsOf(base));
+  const r = importMesh(raw, tex, { template, base: base.body, colors: colorsOf(base), close: o.close, height: o.height, size: o.size, facing: o.facing, cell: o.cell });
+  const stats = r.stats;
+  const close = o.close ?? SOLIDIFY_DEFAULTS.close;
+  if (stats.components !== 1) throw Object.assign(new Error(`다시 뽑은 메시가 ${stats.components}덩어리입니다(부피 ${stats.volumeL.toFixed(1)}L). 생성 메시 표면에 큰 구멍이 있을 수 있습니다. close 값을 키워 보세요(지금 ${close}칸).`), { code: 'bad_input' });
   mkdirSync(o.outDir, { recursive: true });
   const sourceFile = join(o.outDir, `${o.name}_source.glb`);
-  const srcBytes = writeStaticGlb(`${o.name}_source`, solid.mesh, solid.colors, { rigsmith: { kind: 'generatedSource', from: basename(glbName), heightM: height, cellM: cell, rawTriangles: solid.rawTriangles } });
+  const srcBytes = writeStaticGlb(`${o.name}_source`, r.mesh, r.colors, { rigsmith: { kind: 'generatedSource', from: basename(glbName), template, ...r.meta, rawTriangles: r.rawTriangles } });
   writeFileSync(sourceFile, srcBytes);
-  const d = defaultDesign(o.name);
+  const d = defaultDesign(o.name, template);
   d.style = 'generated';
-  d.body = fit.params as unknown as typeof d.body;
+  d.body = r.params as typeof d.body;
   d.palette = { ...base.palette };
   d.plants = base.plants.map((p) => ({ ...p }));
-  d.source = { file: sourcePathForDesign(sourceFile), hash: createHashLike(srcBytes), foldFingers: o.foldFingers !== false };
-  d.notes = `생성 메시 ${basename(glbName)}에서 가져옴. 격자 ${(cell * 1000).toFixed(1)}mm로 다시 뽑음. 팔 길이·목/상체 길이는 메시에 맞춤(손끝 반폭 ${(fit.report.meshTipX * 100).toFixed(1)}cm, 팔 높이 ${(fit.report.meshArmY * 100).toFixed(1)}cm).`;
+  d.source = { file: sourcePathForDesign(sourceFile), hash: createHashLike(srcBytes), foldFingers: template === 'humanoid' && o.foldFingers !== false };
+  d.notes = `생성 메시 ${basename(glbName)}에서 가져옴. 격자 ${(r.meta.cellM * 1000).toFixed(1)}mm로 다시 뽑음. 틀 뼈대를 메시에 맞춤: ${r.report.join(' / ')}.`;
   const check = parseDesign(JSON.parse(serializeDesign(d)));
   if (!check.design) throw Object.assign(new Error('만든 설계가 형식 검사를 통과하지 못했습니다: ' + check.errors.join(' ')), { code: 'internal' });
   const designFile = join(o.outDir, `${o.name}.json`);
   writeFileSync(designFile, serializeDesign(d));
-  return { design: check.design, designFile, sourceFile, stats, rawTriangles: solid.rawTriangles, inTriangles: raw.indices.length / 3, texture: tex ? `${tex.width}×${tex.height}` : '없음', report: fit.report, seconds: (performance.now() - t0) / 1000 };
+  return { design: check.design, designFile, sourceFile, stats, rawTriangles: r.rawTriangles, inTriangles: raw.indices.length / 3, texture: tex ? `${tex.width}×${tex.height}` : raw.colors ? '정점색' : '없음', report: r.humanoid, fitLines: r.report, seconds: (performance.now() - t0) / 1000 };
 }

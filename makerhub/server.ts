@@ -213,7 +213,7 @@ const importShape = {
 };
 server.registerTool('import_mesh', {
   title: '생성 메시 가져오기',
-  description: '이미지 → 3D 생성 모델이 만든 GLB를 사람형으로 리깅합니다. 꽉 찬 한 겹으로 다시 뽑고(<이름>_source.glb), 팔 길이를 메시에 맞춘 설계(<이름>.json, style "generated")를 쓰고, 빠른 검사(report.md)를 통과하면 GLB 두 판(보조 본 있음·없음, 걷기·숨쉬기 클립)을 씁니다. 붙어 나온 네 손가락은 손으로 묶습니다. 10~30초, 돈이 들지 않습니다.',
+  description: '이미지 → 3D 생성 모델이 만든 GLB를 리깅합니다. 틀은 base_design의 틀(없으면 사람형)이고, 다리·방사형·척추 파동·사슬·가지 틀도 됩니다. 꽉 찬 한 겹으로 다시 뽑고(<이름>_source.glb), 틀 뼈대를 메시에 맞춘 설계(<이름>.json, style "generated")를 쓰고, 빠른 검사(report.md)를 통과하면 GLB 두 판(보조 본 있음·없음, 걷기·숨쉬기 클립)을 씁니다. 붙어 나온 네 손가락은 손으로 묶습니다. 10~30초, 돈이 들지 않습니다.',
   inputSchema: importShape,
 }, (args, extra) => runJob({ tool: 'import_mesh', args, extra: extra as unknown as Extra, paid: false, schema: z.object(importShape) }, async (job) => {
   const glb = inputFile(args.glb_path, '생성 GLB');

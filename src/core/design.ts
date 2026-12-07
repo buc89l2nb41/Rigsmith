@@ -189,7 +189,6 @@ export function parseDesign(input: unknown): ParseResult {
     else d.source = { file: sv.file, hash: sv.hash, foldFingers: sv.foldFingers !== false };
   }
   if (d.style === 'generated') {
-    if (d.template !== 'humanoid') errors.push('style "generated"는 지금 template "humanoid"에서만 씁니다.');
     if (!d.source) errors.push('style "generated"에는 source(원본 메시 파일)가 있어야 합니다. npm run import-mesh로 만드세요.');
   }
   // 사용자 움직임
@@ -338,7 +337,7 @@ export function designSchemaText(): string {
     '공통 항목',
     '- name: 영문 이름(파일 이름)',
     `- template: ${TEMPLATE_IDS.map((x) => `"${x}"`).join(' | ')} (기본 humanoid). 틀에 따라 body·palette 항목이 다릅니다.`,
-    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(로우폴리 부품별: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(로우폴리 한 덩어리: 한 덩어리를 강하게 줄인 각진 몸) | "generated"(생성 메시: source의 메시를 겉모습으로, 도형 몸은 웨이트 대리로만. 사람형만)',
+    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(로우폴리 부품별: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(로우폴리 한 덩어리: 한 덩어리를 강하게 줄인 각진 몸) | "generated"(생성 메시: source의 메시를 겉모습으로, 도형 몸은 웨이트 대리로만. 모든 틀)',
     '- source: style "generated"일 때 { file(원본 메시 GLB 경로), hash, foldFingers }. 사진에서 만들 때는 npm run photo-to-design, 생성 GLB가 있으면 npm run import-mesh가 써 줍니다.',
     '- helpers: true/false(관절 보조 본, 사람형만)',
     '- body: 아래 틀별 값 중 바꿀 것만 적습니다',

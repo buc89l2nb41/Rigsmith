@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { setSourceLoader } from '../../src/core/design.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
-setSourceLoader((file) => {
+export function readSourceFile(file: string): Uint8Array {
   const a = resolve(process.cwd(), file);
   return new Uint8Array(readFileSync(existsSync(a) ? a : resolve(ROOT, file)));
-});
+}
+setSourceLoader(readSourceFile);

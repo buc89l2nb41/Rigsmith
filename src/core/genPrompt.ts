@@ -156,7 +156,7 @@ export function generationGuide(d: Design): GenerationGuide {
     negative = [...negative, 'overlapping limbs', 'tangled', 'coiled', 'limbs touching each other', 'curled up', 'partially hidden', 'water', 'splashes'];
     notes.push(
       `${tpl.label} 틀(${tpl.examples})입니다. 팔·다리·가지가 서로 닿으면 생성 메시에서 붙어 나와 웨이트가 샙니다. 서로 떨어진 자세로 받으세요.`,
-      '지금 생성 메시 가져오기(style "generated")는 사람형만 됩니다. 비사람형은 이 가이드로 만든 메시를 참고·비교용으로 쓰거나, 다음 단계에서 가져오기를 넓힙니다.',
+      '가져오면 이 틀의 뼈대를 메시에 맞춥니다(다리: 바닥에 닿은 발·무릎, 방사형: 팔 수·각도, 척추 파동·사슬: 길이·굵기, 가지: 키·줄기 굵기). 위가 +Y인 메시로 받고, 다리는 바닥에 닿게, 문어 팔은 바닥에 펼친 자세로 받으세요.',
     );
   }
   if (anyBehind) notes.push('몸 뒤쪽에 붙은 부품(꼬리 등)이 있습니다. 정면 한 장으로는 안 보이므로 옆면·3/4 뒷면 그림을 같이 받아 3D 생성에 여러 장으로 넣으세요.');

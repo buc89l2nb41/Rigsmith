@@ -17,7 +17,7 @@ import { MAX_INFLUENCES, type VertexWeights, applyJointHelpers, helperTriples, l
 import { readGlb } from './glb.ts';
 import type { Colors } from './creature.ts';
 
-export interface RawMesh { positions: Float32Array; indices: Uint32Array; uv: Float32Array | null; image: { bytes: Uint8Array; mime: string } | null }
+export interface RawMesh { positions: Float32Array; indices: Uint32Array; uv: Float32Array | null; image: { bytes: Uint8Array; mime: string } | null; /** 정점색(COLOR_0, 선형 rgb). 텍스처가 없을 때 씁니다. */ colors?: Float32Array | null; /** 재질 기본색(선형 rgb) */ baseColor?: number[] | null }
 export interface Texture { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray }
 
 type M4 = number[];
@@ -79,10 +79,18 @@ export function parseGltfMesh(bytes: Uint8Array): RawMesh {
       image = { bytes: bin.slice(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), mime: img.mimeType ?? 'image/png' };
     }
   }
-  return { positions, indices, uv, image };
+  let colors: Float32Array | null = null;
+  if (prim.attributes.COLOR_0 !== undefined) {
+    const c = read(prim.attributes.COLOR_0);
+    colors = new Float32Array(nV * 3);
+    for (let i = 0; i < nV; i++) for (let k = 0; k < 3; k++) colors[i * 3 + k] = c.data[i * c.comps + k];
+  }
+  const bc = json.materials?.[prim.material ?? 0]?.pbrMetallicRoughness?.baseColorFactor;
+  return { positions, indices, uv, image, colors, baseColor: Array.isArray(bc) ? bc.slice(0, 3) : null };
 }
 
 const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const lin2srgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
 /** 겹친 정점을 붙이고(텍스처 이음매에서 갈라진 정점), 텍스처 색을 정점마다 평균해 선형 rgb로 둡니다. */
 export function weldWithColors(raw: RawMesh, tex: Texture | null): { positions: Float32Array; indices: Uint32Array; colors: Float32Array } {
@@ -100,6 +108,8 @@ export function weldWithColors(raw: RawMesh, tex: Texture | null): { positions: 
   const acc = new Float64Array(m * 4);
   for (let i = 0; i < n; i++) {
     let r = 0.6, g = 0.6, b = 0.6;
+    if (raw.colors && !(tex && raw.uv)) { r = lin2srgb(raw.colors[i * 3]); g = lin2srgb(raw.colors[i * 3 + 1]); b = lin2srgb(raw.colors[i * 3 + 2]); }
+    else if (raw.baseColor && !(tex && raw.uv)) { r = lin2srgb(raw.baseColor[0]); g = lin2srgb(raw.baseColor[1]); b = lin2srgb(raw.baseColor[2]); }
     if (tex && raw.uv) {
       // glTF UV: (0,0)이 그림 왼쪽 위
       const x = Math.min(tex.width - 1, Math.max(0, Math.floor(raw.uv[i * 2] * tex.width)));
@@ -118,7 +128,7 @@ export function weldWithColors(raw: RawMesh, tex: Texture | null): { positions: 
 }
 
 /** close: 표면에 난 구멍을 메우는 칸 수. 표면을 이만큼 두껍게 한 뒤 공기를 채우고, 공기를 같은 만큼 다시 넓힙니다(닫기). */
-export interface SolidifyOptions { height: number; cell: number; targetTriangles: number; close: number }
+export interface SolidifyOptions { height: number; cell: number; targetTriangles: number; close: number; /** 주면 키 대신 가장 긴 쪽을 이 길이(m)로 맞춥니다(비사람형). */ size?: number }
 export const SOLIDIFY_DEFAULTS: SolidifyOptions = { height: 1.75, cell: 0.004, targetTriangles: 40000, close: 2 };
 
 /**
@@ -130,7 +140,7 @@ export function solidify(src: { positions: Float32Array; indices: Uint32Array; c
   const P = new Float32Array(src.positions);
   let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (let i = 0; i < nV; i++) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], P[i * 3 + a]); hi[a] = Math.max(hi[a], P[i * 3 + a]); }
-  const s = opt.height / (hi[1] - lo[1]);
+  const s = opt.size ? opt.size / Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) : opt.height / (hi[1] - lo[1]);
   const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
   for (let i = 0; i < nV; i++) { P[i * 3] = (P[i * 3] - cx) * s; P[i * 3 + 1] = (P[i * 3 + 1] - lo[1]) * s; P[i * 3 + 2] = (P[i * 3 + 2] - cz) * s; }
   lo = [1e9, 1e9, 1e9]; hi = [-1e9, -1e9, -1e9];

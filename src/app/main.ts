@@ -41,7 +41,7 @@ let useHelpers = true;
 /** 몸 색(설계 JSON palette, 선형 rgb). 기본은 틀의 색입니다. */
 let bodyColors: Colors = DEFAULT_COLORS as unknown as Colors;
 /** 생성 메시 원본(style generated): 뼈대 없는 GLB 바이트와 설계에 적을 파일 이름·해시 */
-let genSource: { bytes: Uint8Array; file: string; hash: string; foldFingers: boolean } | null = null;
+let genSource: { bytes: Uint8Array; file: string; hash: string; foldFingers: boolean; template: TemplateId } | null = null;
 const srcMsg = () => (surfaceStyle === 'generated' && genSource ? { sourceBytes: genSource.bytes, foldFingers: genSource.foldFingers } : {});
 /** 자유 부품(설계 JSON parts). 지금은 설계 파일로만 넣습니다. */
 let partEdits: PartEdit[] = [];
@@ -427,39 +427,46 @@ function updateStyleStats() {
 }
 
 function refreshGenUi() {
-  $('genStyleBtn').hidden = !(genSource && template === 'humanoid');
+  $('genStyleBtn').hidden = !(genSource && genSource.template === template);
   $('genDownload').hidden = !genSource;
+  $('genOpts').hidden = template === 'humanoid';
 }
 
-/** 생성 GLB를 가져와 원본 메시를 만들고, 사람형 뼈대를 맞춘 뒤 생성 메시 스타일로 바꿉니다. */
+/** 생성 GLB를 가져와 원본 메시를 만들고, 지금 틀의 뼈대를 맞춘 뒤 생성 메시 스타일로 바꿉니다. */
 function importGenerated(file: File) {
   const btn = $<HTMLButtonElement>('genImport');
   btn.disabled = true;
   btn.textContent = '가져오는 중… (다시 뽑기 → 뼈대 맞추기)';
   $('genStats').innerHTML = '';
-  if (template !== 'humanoid') setTemplate('humanoid');
   const name = currentDesign().name;
+  const tplAt = template;
+  const sizeCm = Number(($('genSize') as HTMLInputElement).value);
+  const fv = ($('genFacing') as HTMLSelectElement).value;
   file.arrayBuffer().then((buf) => {
     const w = new Worker(new URL('./importWorker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e) => {
       const d = e.data;
       w.terminate();
       btn.disabled = false;
-      btn.textContent = '생성 GLB 가져오기 (사람형으로 리깅)';
-      if (!d.ok) { $('genStats').innerHTML = `<dt>실패</dt><dd class="bad">${d.error}</dd>`; return; }
-      genSource = { bytes: d.source, file: `${name}_source.glb`, hash: d.hash, foldFingers: true };
+      btn.textContent = '생성 GLB 가져오기 (지금 틀로 리깅)';
+      if (!d.ok) { $('genStats').innerHTML = `<dt>실패</dt><dd class="bad">${d.error}</dd>`; toast('가져오기 실패: ' + d.error, 'bad'); return; }
+      if (template !== tplAt) setTemplate(tplAt);
+      genSource = { bytes: d.source, file: `${name}_source.glb`, hash: d.hash, foldFingers: tplAt === 'humanoid', template: tplAt };
       params = { ...d.params };
       syncParamUi();
       refreshGenUi();
       rebuild();
+      frameCamera();
       setSurfaceStyle('generated');
+      commitVersion(`가져오기: ${file.name}`);
+      toast(`${file.name}을 ${templateOf(tplAt).label} 틀로 리깅했습니다`, 'ok');
       $('genStats').innerHTML =
         `<dt>원본</dt><dd>${Math.round(d.stats.inTriangles).toLocaleString()} 삼각형 · 텍스처 ${d.stats.texture}</dd>` +
         `<dt>다시 뽑음</dt><dd>${Math.round(d.stats.triangles).toLocaleString()} · ${d.stats.components}덩어리 · ${d.stats.volumeL.toFixed(0)}L</dd>` +
-        `<dt>손끝 반폭</dt><dd>${(d.report.meshTipX * 100).toFixed(1)}cm</dd><dt>팔 높이</dt><dd>${(d.report.meshArmY * 100).toFixed(1)}cm</dd>` +
+        (d.report as string[]).map((x, i) => `<dt>${i ? '' : '맞춤'}</dt><dd>${x}</dd>`).join('') +
         `<dt>걸린 시간</dt><dd>${d.seconds.toFixed(1)} s</dd>`;
     };
-    w.postMessage({ bytes: new Uint8Array(buf), fileName: file.name, name, base: hp(), colors: bodyColors });
+    w.postMessage({ bytes: new Uint8Array(buf), fileName: file.name, name, template: tplAt, base: { ...params }, colors: bodyColors, size: sizeCm > 0 ? sizeCm / 100 : undefined, facing: fv === 'auto' ? 'auto' : Number(fv) });
   });
 }
 
@@ -700,7 +707,7 @@ function setTemplate(t: TemplateId) {
   planted = [];
   partEdits = [];
   motions = [];
-  if (t !== 'humanoid' && surfaceStyle === 'generated') surfaceStyle = 'clay';
+  if (surfaceStyle === 'generated' && genSource?.template !== t) surfaceStyle = 'clay';
   selectedPlant = -1;
   view.selectedBone = -1;
   motionMode = 'still';
@@ -764,7 +771,7 @@ function bindDesignUi() {
         ($('designFile') as HTMLInputElement).value = '';
         return;
       }
-      genSource = { bytes, file: p.design.source!.file, hash: p.design.source!.hash, foldFingers: p.design.source!.foldFingers };
+      genSource = { bytes, file: p.design.source!.file, hash: p.design.source!.hash, foldFingers: p.design.source!.foldFingers, template: p.design.template };
       refreshGenUi();
     }
     if (!p.design) { $('checkStats').innerHTML = `<dt>불러오기 실패</dt><dd class="bad">${p.errors.join(' ')}</dd>`; return; }
@@ -1393,7 +1400,7 @@ declare global {
       run: (cases: BenchCase[]) => Promise<BenchResult[]>;
       pose: (c: BenchCase, yaw: number) => Promise<void>;
       shot: (s: ShotCase) => Promise<void>;
-      sprites: (s: { design: Design; options?: Partial<SpriteOptions> }) => Promise<{ png: string; meta: SpriteMeta; seconds: number }>;
+      sprites: (s: { design: Design; options?: Partial<SpriteOptions>; sourceB64?: string }) => Promise<{ png: string; meta: SpriteMeta; seconds: number }>;
     };
   }
 }
@@ -1472,6 +1479,11 @@ window.rigsmithBench = {
   },
   sprites: async (s) => {
     benchRunning = true;
+    // 생성 메시 설계: 명령줄이 원본 메시 파일을 base64로 넘겨 줍니다.
+    if (s.design.style === 'generated' && s.design.source && s.sourceB64) {
+      const bytes = Uint8Array.from(atob(s.sourceB64), (c) => c.charCodeAt(0));
+      genSource = { bytes, file: s.design.source.file, hash: s.design.source.hash, foldFingers: s.design.source.foldFingers, template: s.design.template };
+    }
     applyDesign(s.design);
     const r = await makeSprites({ ...DEFAULT_SPRITE_OPTIONS, ...(s.options ?? {}) });
     return { png: r.canvas.toDataURL('image/png').split(',')[1], meta: r.meta, seconds: r.seconds };

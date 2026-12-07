@@ -12,7 +12,7 @@ import { PROFILE_HEAD, loftSample, profilePointCount, profileRimPoint, profileSe
 import type { SkinData } from './skinning.ts';
 import { type HelperTriple, MAX_INFLUENCES, type WeightPrep, applyJointHelpers, colorAt, weightsAt } from './weights.ts';
 
-/** generated: 생성 모델이 만든 메시(설계 JSON source)를 그대로 겉모습으로 쓰고, 도형 몸은 웨이트 대리로만 씁니다(사람형만). */
+/** generated: 생성 모델이 만든 메시(설계 JSON source)를 그대로 겉모습으로 쓰고, 도형 몸은 웨이트 대리로만 씁니다(모든 틀). */
 export type Style = 'clay' | 'lowpolyPieces' | 'lowpolyJoined' | 'generated';
 export const STYLES: Style[] = ['clay', 'lowpolyPieces', 'lowpolyJoined', 'generated'];
 export const STYLE_LABEL: Record<Style, string> = { clay: '클레이', lowpolyPieces: '로우폴리 · 부품별', lowpolyJoined: '로우폴리 · 한 덩어리', generated: '생성 메시' };

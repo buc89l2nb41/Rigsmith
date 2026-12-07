@@ -27,7 +27,10 @@ function rigLayout(p: Params) {
   const pairs = Math.round(p.legPairs);
   const legs: LegLayout[] = [];
   const poleOut = p.legPoleOut ?? 0.5;
+  // 직접 자리에서도 legStyle = 1이면 선 다리(네발 걷기 순서, 무릎이 앞뒤로 굽음)입니다. 생성 메시 가져오기가 씁니다.
+  const upright = (p.legStyle ?? 0) >= 0.5;
   for (const [side, sx] of SIDES) for (let i = 0; i < pairs; i++) {
+    const u = pairs === 1 ? 0 : i / (pairs - 1);
     const mirror = (q: Vec3): Vec3 => [q[0] * sx, q[1], q[2]];
     const lens = [1, 2, 3].map((k) => pv(p, i, `Len${k}`, 0.05)).slice(0, Math.round(p.legSegments));
     const teeth = Math.round(pv(p, i, 'Teeth', 0)) || (i === 0 ? Math.round(p.frontTeeth ?? 0) : 0);
@@ -37,14 +40,14 @@ function rigLayout(p: Params) {
       foot: mirror([pv(p, i, 'FootAtX', 0.12), 0, pv(p, i, 'FootAtZ', 0)]),
       ankleDir: v3.norm(mirror([pv(p, i, 'AnkleX', 0), pv(p, i, 'AnkleY', 1), pv(p, i, 'AnkleZ', 0)])),
       ankleRaw: [pv(p, i, 'AnkleX', 0), pv(p, i, 'AnkleY', 1), pv(p, i, 'AnkleZ', 0)],
-      pole: v3.norm(mirror([poleOut, 1, 0])),
+      pole: upright ? [0, 0, u < 0.5 ? -1 : 1] : v3.norm(mirror([poleOut, 1, 0])),
       r: p.legRadius * (i === 0 ? p.frontLegThick ?? 1 : 1) * pv(p, i, 'Thick', 1),
       tilt: 0,
     });
   }
   const y = p.rigBodyY ?? 0.08;
   return {
-    pairs, segs: Math.round(p.legSegments), upright: false, bl: Math.abs((p.rigBodyZ1 ?? 0.1) - (p.rigBodyZ0 ?? -0.1)), br: p.bodyRadius, y, legs, legR: p.legRadius, teeth: Math.round(p.frontTeeth ?? 0),
+    pairs, segs: Math.round(p.legSegments), upright, bl: Math.abs((p.rigBodyZ1 ?? 0.1) - (p.rigBodyZ0 ?? -0.1)), br: p.bodyRadius, y, legs, legR: p.legRadius, teeth: Math.round(p.frontTeeth ?? 0),
     body: [[0, y, p.rigBodyZ0 ?? -0.1], [0, y, p.rigBodyZ1 ?? 0.1]] as [Vec3, Vec3],
     head: [[0, p.rigHeadY0 ?? y, p.rigHeadZ0 ?? 0.1], [0, p.rigHeadY1 ?? y, p.rigHeadZ1 ?? 0.16]] as [Vec3, Vec3],
   };

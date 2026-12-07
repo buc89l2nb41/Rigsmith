@@ -1,12 +1,19 @@
-// npm run sprites -- <설계.json> [--style clay|lowpolyPieces|lowpolyJoined] [--cell 128] [--dirs 8|4] [--out 폴더]
+// npm run sprites -- <설계.json> [--style clay|lowpolyPieces|lowpolyJoined|generated] [--cell 128] [--dirs 8|4] [--out 폴더]
 // 설계 JSON으로 스프라이트 시트(PNG)와 칸 정보(JSON)를 만듭니다. 그림은 headless Chrome(GPU)으로 그립니다.
 // 결과: <out>/<이름>_sprites.png, <이름>_sprites.json (기본 out/)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
-import { parseDesign } from '../src/core/design.ts';
+import { type Design, loadSource, parseDesign } from '../src/core/design.ts';
+import { readSourceFile } from './lib/node-source.ts';
 import { STYLES, type Style } from '../src/core/lowpoly.ts';
+
+/** 생성 메시 설계의 원본 메시 바이트(해시가 설계와 맞는지 먼저 확인) */
+function sourceLoaderBytes(d: Design): Uint8Array {
+  loadSource(d);
+  return readSourceFile(d.source!.file);
+}
 
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
@@ -25,7 +32,9 @@ export async function makeSpriteFiles(designInput: unknown, outDir: string, opts
     const options: Record<string, unknown> = {};
     if (opts.cell) options.cell = opts.cell;
     if (opts.directions) options.directions = opts.directions;
-    const r = await page.evaluate((s) => (window as any).rigsmithBench.sprites(s), { design: d, options });
+    // 생성 메시 설계는 원본 메시 파일(해시 확인)을 함께 넘깁니다.
+    const sourceB64 = d.style === 'generated' ? Buffer.from(sourceLoaderBytes(d)).toString('base64') : undefined;
+    const r = await page.evaluate((s) => (window as any).rigsmithBench.sprites(s), { design: d, options, sourceB64 });
     mkdirSync(outDir, { recursive: true });
     const png = join(outDir, `${d.name}_sprites.png`);
     const json = join(outDir, `${d.name}_sprites.json`);
@@ -42,7 +51,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const file = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'));
   const opt = (k: string) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
-  if (!file) { console.error('사용법: npm run sprites -- <설계.json> [--style clay|lowpolyPieces|lowpolyJoined] [--cell 128] [--dirs 8|4] [--out 폴더]'); process.exit(2); }
+  if (!file) { console.error('사용법: npm run sprites -- <설계.json> [--style clay|lowpolyPieces|lowpolyJoined|generated] [--cell 128] [--dirs 8|4] [--out 폴더]'); process.exit(2); }
   const style = opt('style') as Style | undefined;
   if (style && !STYLES.includes(style)) { console.error(`--style은 ${STYLES.join(', ')} 중 하나입니다.`); process.exit(2); }
   const r = await makeSpriteFiles(JSON.parse(readFileSync(file, 'utf-8')), opt('out') ?? 'out', {

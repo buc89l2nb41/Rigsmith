@@ -5,3 +5,4 @@ bench-out/
 *.log
 out/
 .gen/
+library/import-tests/

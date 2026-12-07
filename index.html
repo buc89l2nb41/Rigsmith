@@ -180,14 +180,22 @@
           <div class="card-head"><h2>생성 메시</h2><span class="tag">이미지 → 3D</span></div>
           <button id="guideBtn" class="secondary">생성 요청 문장 만들기</button>
           <textarea id="guideText" rows="8" readonly hidden></textarea>
-          <button id="genImport" class="secondary">생성 GLB 가져오기 (사람형으로 리깅)</button>
+          <div class="gen-opts" id="genOpts">
+            <label title="비사람형: 메시의 앞(머리)이 어느 쪽인지. 자동은 긴 쪽을 앞뒤로 두고, 물고기·뱀은 굵은 끝을 앞으로 둡니다.">앞 방향
+              <select id="genFacing"><option value="auto">자동</option><option value="0">그대로 (+Z)</option><option value="90">90° 돌림</option><option value="180">180° 돌림</option><option value="270">270° 돌림</option></select>
+            </label>
+            <label title="비사람형: 메시의 가장 긴 쪽 길이. 비우면 지금 틀 몸 크기에 맞춥니다.">크기 <input id="genSize" type="number" min="2" max="400" step="1" placeholder="자동" /> cm</label>
+          </div>
+          <button id="genImport" class="secondary">생성 GLB 가져오기 (지금 틀로 리깅)</button>
           <input id="genFile" type="file" accept=".glb,model/gltf-binary" hidden />
           <dl id="genStats" class="mini"></dl>
           <button id="genDownload" class="secondary" hidden>원본 메시 GLB 내려받기 (설계와 함께 보관)</button>
           <details class="help">
             <summary>생성 메시란?</summary>
             <p>이미지 생성기·3D 생성 모델(TRELLIS, 유료 3D 생성 서비스 등)에 넣을 영어 요청 문장, 피할 것, 주의사항을 지금 설계(틀·비율·색·심은 사슬)에서 씁니다. 기준 그림은 명령줄 npm run gen-guide가 함께 만듭니다.</p>
-            <p>가져오기는 생성 GLB를 꽉 찬 한 겹으로 다시 뽑고, 팔 길이를 맞춘 뒤 도형 몸의 웨이트를 옮깁니다. 붙은 네 손가락은 손으로 묶습니다. 사진에서 바로 만들려면 명령줄 npm run photo-to-design을 씁니다.</p>
+            <p>가져오기는 생성 GLB를 꽉 찬 한 겹으로 다시 뽑고, 지금 고른 틀의 뼈대를 메시에 맞춘 뒤 도형 몸의 웨이트를 옮깁니다(웨이트: 정점마다 어느 본을 얼마나 따라 움직일지 정한 값).</p>
+            <p>틀마다 맞추는 것: 사람형은 팔 길이·팔 높이(붙은 네 손가락은 손으로 묶음), 다리는 바닥에 닿은 발·무릎·몸통 축, 방사형은 팔 수·팔 각도·몸 크기, 척추 파동·사슬은 길이·높이·굵기, 가지는 키·줄기 굵기입니다. 메시는 위가 +Y여야 합니다.</p>
+            <p>사진에서 바로 만들려면 명령줄 npm run photo-to-design을 씁니다.</p>
           </details>
         </div>
       </section>

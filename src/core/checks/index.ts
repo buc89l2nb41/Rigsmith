@@ -156,7 +156,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
     }
     if (generated && src) {
       const tr = transferWeights(src.mesh, buildFromDesign(d, true), src.foldFingers);
-      add('genWeights', '생성 메시 웨이트(참고)', [], `새는 정점 ${tr.leaks.toLocaleString()}개${tr.leakPairs.length ? ` (${tr.leakPairs.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}. 생성 메시에서 붙어 나온 부위(허벅지 안쪽 등)에서 생깁니다${src.foldFingers ? '. 네 손가락은 손으로 모음' : ''}.`, true);
+      add('genWeights', '생성 메시 웨이트(참고)', [], `새는 정점 ${tr.leaks.toLocaleString()}개${tr.leakPairs.length ? ` (${tr.leakPairs.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}. 생성 메시에서 붙어 나온 부위(허벅지 안쪽, 팔 뿌리 사이 등)에서 생깁니다${src.foldFingers ? '. 네 손가락은 손으로 모음' : ''}.`, true);
     }
     if (humanoid && !generated) {
       const v0 = r1.variants.find((v) => v.helpers)!;
