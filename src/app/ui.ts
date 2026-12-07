@@ -2,6 +2,13 @@
 
 const TAB_KEY = 'rigsmith.tab';
 const PANEL_KEY = 'rigsmith.panelHidden';
+const THEME_KEY = 'rigsmith.theme';
+
+function setTheme(light: boolean) {
+  document.body.classList.toggle('light', light);
+  document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, light ? 'light' : 'dark'); } catch { /* 저장 못 해도 됩니다 */ }
+}
 
 /** 패널 탭을 바꿉니다(make | shape | rig | file). */
 export function showTab(name: string) {
@@ -36,6 +43,8 @@ export function initUi() {
   let saved = 'make';
   try { saved = localStorage.getItem(TAB_KEY) ?? 'make'; if (localStorage.getItem(PANEL_KEY) === '1') setPanelHidden(true); } catch { /* 기본값 */ }
   showTab(saved);
+  try { if (localStorage.getItem(THEME_KEY) === 'light') setTheme(true); } catch { /* 기본 어두운 테마 */ }
+  document.getElementById('themeBtn')?.addEventListener('click', () => setTheme(!document.body.classList.contains('light')));
   document.getElementById('panelToggle')?.addEventListener('click', () => setPanelHidden(!document.body.classList.contains('panel-hidden')));
 
   // 설명·고칠 점 칸에서 Ctrl+Enter로 바로 보냅니다.
@@ -54,6 +63,7 @@ export function initUi() {
     const style = ({ q: 'clay', w: 'lowpolyPieces', e: 'lowpolyJoined' } as Record<string, string>)[k];
     if (style) { click(`#styleSeg button[data-style="${style}"]`); return; }
     if (k === 'r') { const next = document.querySelector('#mode button.on')?.getAttribute('data-mode') === 'surface' ? 'weight' : 'surface'; click(`#mode button[data-mode="${next}"]`); return; }
+    if (k === 't') { setTheme(!document.body.classList.contains('light')); return; }
     if (k === 'b') { const cb = document.getElementById('skel') as HTMLInputElement | null; if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); } }
   });
 }

@@ -97,6 +97,7 @@ function rebuild(keepTarget = false) {
   if (cmp.on) scheduleCompareRebuild();
   if (surfaceStyle !== 'clay') rebuildLowpoly();
   applyPose();
+  scheduleSnapshot();
   if (!keepTarget) frameCamera(false);
   refreshBoneSelect();
   view.selectedBone = prevName ? build.skeleton.bones.findIndex((b) => b.name === prevName) : -1;
@@ -465,6 +466,7 @@ function importGenerated(file: File) {
 function setSurfaceStyle(st: Style) {
   if (st === 'generated' && !genSource) st = 'clay';
   surfaceStyle = st;
+  scheduleSnapshot('표면 스타일');
   document.querySelectorAll<HTMLButtonElement>('#styleSeg button').forEach((b) => b.classList.toggle('on', b.dataset.style === st));
   if (st === 'clay') { lp.worker?.terminate(); lp.worker = null; lp.ready = false; updateStyleStats(); }
   else rebuildLowpoly();
@@ -610,6 +612,65 @@ function applyDesign(d: Design) {
   renderPlantEditor();
 }
 
+// ---------- 버전 기록(되돌리기·다시 하기) ----------
+// 설계가 바뀔 때마다 직렬화한 설계를 쌓습니다. 슬라이더처럼 잇달아 바뀌면 0.7초 멈춘 뒤 한 번만 쌓습니다.
+const HISTORY_MAX = 60;
+const history: { label: string; json: string; at: number }[] = [];
+let historyAt = -1;
+let historyQuiet = false;
+let snapTimer = 0;
+let snapLabel = '직접 고침';
+
+/** 지금 설계를 버전으로 쌓습니다. 앞 버전과 같으면 쌓지 않습니다. */
+function commitVersion(label: string) {
+  clearTimeout(snapTimer);
+  const json = serializeDesign(currentDesign());
+  if (history[historyAt]?.json === json) return;
+  history.splice(historyAt + 1);
+  history.push({ label, json, at: Date.now() });
+  if (history.length > HISTORY_MAX) history.shift();
+  historyAt = history.length - 1;
+  renderHistory();
+}
+/** 직접 고친 것(슬라이더·색·심은 사슬·스타일)을 잠깐 뒤 한 버전으로 쌓습니다. */
+function scheduleSnapshot(label = '직접 고침') {
+  if (historyQuiet || historyAt < 0) return;
+  snapLabel = label;
+  clearTimeout(snapTimer);
+  snapTimer = window.setTimeout(() => commitVersion(snapLabel), 700);
+}
+function gotoVersion(i: number) {
+  if (i < 0 || i >= history.length || i === historyAt) return;
+  clearTimeout(snapTimer);
+  const p = parseDesign(history[i].json);
+  if (!p.design) return;
+  historyQuiet = true;
+  applyDesign(p.design);
+  historyQuiet = false;
+  historyAt = i;
+  renderHistory();
+  toast(`${i + 1}번 버전 · ${history[i].label}`);
+}
+function renderHistory() {
+  const box = document.getElementById('history');
+  if (box) {
+    box.innerHTML = '';
+    history.forEach((h, i) => {
+      const b = document.createElement('button');
+      b.className = 'ver' + (i === historyAt ? ' on' : '') + (i > historyAt ? ' future' : '');
+      b.title = `${h.label} · ${new Date(h.at).toLocaleTimeString()}`;
+      b.innerHTML = `<b>${i + 1}</b><span>${escHtml(h.label)}</span>`;
+      b.addEventListener('click', () => gotoVersion(i));
+      box.appendChild(b);
+    });
+    box.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  ($('undoBtn') as unknown as HTMLButtonElement).disabled = historyAt <= 0;
+  ($('redoBtn') as unknown as HTMLButtonElement).disabled = historyAt >= history.length - 1;
+  const n = document.getElementById('historyCount');
+  if (n) n.textContent = history.length ? `${historyAt + 1} / ${history.length}` : '';
+}
+
 /** 색 고르기: 틀의 palette 키마다 하나 */
 function buildColorUi() {
   const box = $<HTMLDivElement>('colors');
@@ -708,6 +769,7 @@ function bindDesignUi() {
     }
     if (!p.design) { $('checkStats').innerHTML = `<dt>불러오기 실패</dt><dd class="bad">${p.errors.join(' ')}</dd>`; return; }
     applyDesign(p.design);
+    commitVersion(`불러오기: ${p.design.name}`);
     $('checkStats').innerHTML = `<dt>불러옴</dt><dd>${p.design.name}</dd>`;
     ($('designFile') as HTMLInputElement).value = '';
   });
@@ -757,6 +819,22 @@ function renderRefThumbs() {
     el.querySelector('button')!.addEventListener('click', () => { refImages.splice(i, 1); renderRefThumbs(); });
     box.appendChild(el);
   });
+  renderRefFloat();
+}
+
+/** 3D 화면 오른쪽 위에 참고 그림을 띄워 결과와 나란히 봅니다. 그림을 누르면 다음 그림으로 넘어갑니다. */
+let refFloatAt = 0;
+let refFloatOn = true;
+function renderRefFloat() {
+  const card = $<HTMLDivElement>('refFloat');
+  const btn = $<HTMLButtonElement>('refFloatBtn');
+  btn.hidden = refImages.length === 0;
+  btn.classList.toggle('on', refFloatOn);
+  if (!refImages.length || !refFloatOn) { card.hidden = true; return; }
+  refFloatAt %= refImages.length;
+  card.hidden = false;
+  card.querySelector('img')!.src = refImages[refFloatAt].url;
+  card.querySelector('.count')!.textContent = refImages.length > 1 ? `${refFloatAt + 1} / ${refImages.length}` : '참고 그림';
 }
 
 /** 다시 보고 고치기용: 지금 설계를 가만히 선 자세로 위·옆·3/4·정면에서 그리고, 설계에 적은 동작마다 옆 모습 두 장면을 더해 512px JPEG로 돌려줍니다(뼈대 표시 없이).
@@ -864,6 +942,7 @@ async function runPrompt() {
       else if (e.type === 'error') { log.push(`<dt>실패</dt><dd class="bad">${escHtml(e.message)}</dd>`); show(); }
       else if (e.type === 'done') {
         const d = apply(e.designJson);
+        commitVersion('설명대로 만들기');
         ok = true;
         log.push(`<dt>완성</dt><dd>${d.name} · ${templateOf(d.template).label} · 초안 ${e.attempts.length}번 · ${e.seconds.toFixed(0)}초</dd>`);
         if (d.notes) log.push(`<dt>설명</dt><dd style="text-align:left">${escHtml(d.notes)}</dd>`);
@@ -881,6 +960,7 @@ async function runPrompt() {
         else if (e.type === 'error') { log.push(`<dt>고치기 ${r}</dt><dd class="bad">${escHtml(e.message)}</dd>`); show(); }
         else if (e.type === 'done') {
           apply(e.designJson);
+          commitVersion(`다시 보고 고치기 ${r}`);
           fixed = true;
           const diffs = (e.diffs as string[] | undefined) ?? [];
           log.push(`<dt>고치기 ${r}</dt><dd style="text-align:left">${e.seconds.toFixed(0)}초${diffs.length ? ' · 고친 곳:<br>' + diffs.map((x) => '· ' + escHtml(x)).join('<br>') : ''}</dd>`);
@@ -933,6 +1013,7 @@ async function runFix() {
         if (!p.design) throw new Error(p.errors.join(' '));
         applyDesign(p.design);
         frameCamera();
+        commitVersion(`고침: ${request.length > 24 ? request.slice(0, 24) + '…' : request}`);
         const diffs = (e.diffs as string[] | undefined) ?? [];
         fixedOk = true;
         log.push(`<dt>고침</dt><dd style="text-align:left">${e.seconds.toFixed(0)}초${diffs.length ? ' · 고친 곳:<br>' + diffs.map((x) => '· ' + escHtml(x)).join('<br>') : ''}</dd>`);
@@ -1157,6 +1238,53 @@ export function plantRootWorld(s: PlantSpec): Vec3 | null {
   return v3.add(parent.head, mat3MulVec(quatToMat3(parent.rotation), s.offset));
 }
 
+// ---------- 움직임 타임라인 ----------
+let playing = true;
+let scrubbing = false;
+const clipPeriod = () => (motionMode === 'still' ? 0 : tplNow().clips(params).find((c) => c.mode === motionMode)?.period ?? 0);
+function setPlaying(on: boolean) {
+  playing = on;
+  const b = document.getElementById('playBtn');
+  if (b) { b.classList.toggle('paused', !on); b.title = on ? '멈추기 (Space)' : '재생 (Space)'; }
+}
+function updateTimeline() {
+  const row = document.getElementById('timeline');
+  if (!row) return;
+  const per = clipPeriod();
+  row.hidden = per <= 0;
+  if (per <= 0 || scrubbing) return;
+  const ph = (((animTime % per) + per) % per) / per;
+  ($('scrub') as HTMLInputElement).value = ph.toFixed(3);
+  $('scrubOut').textContent = `${(ph * per).toFixed(2)} / ${per.toFixed(2)}초`;
+}
+function bindTimeline() {
+  const sc = $('scrub') as HTMLInputElement;
+  $('playBtn').addEventListener('click', () => setPlaying(!playing));
+  sc.addEventListener('pointerdown', () => { scrubbing = true; setPlaying(false); });
+  sc.addEventListener('pointerup', () => { scrubbing = false; });
+  sc.addEventListener('input', () => {
+    const per = clipPeriod();
+    if (per <= 0) return;
+    // 물리 따라잡기가 짧게 끝나도록 4초 + 주기 안의 자리로 둡니다(고치기 그림과 같은 기준).
+    animTime = 4 + Number(sc.value) * per;
+    setPlaying(false);
+    $('scrubOut').textContent = `${(Number(sc.value) * per).toFixed(2)} / ${per.toFixed(2)}초`;
+  });
+  $('undoBtn').addEventListener('click', () => gotoVersion(historyAt - 1));
+  $('redoBtn').addEventListener('click', () => gotoVersion(historyAt + 1));
+  $('refFloatBtn').addEventListener('click', () => { refFloatOn = !refFloatOn; renderRefFloat(); });
+  $('refFloat').querySelector('img')!.addEventListener('click', () => { refFloatAt++; renderRefFloat(); });
+  $('refFloat').querySelector('.close')!.addEventListener('click', () => { refFloatOn = false; renderRefFloat(); });
+  window.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !(t as HTMLInputElement).type?.match(/range|checkbox|button/)) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) { e.preventDefault(); gotoVersion(historyAt - 1); }
+    else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); gotoVersion(historyAt + 1); }
+    else if (k === ' ' && !e.ctrlKey && clipPeriod() > 0) { e.preventDefault(); setPlaying(!playing); }
+  });
+}
+
 let fpsText = '—';
 function updateStats() {
   const bones = build.skeleton.bones;
@@ -1179,8 +1307,9 @@ function frame(now: number) {
   if (frameTimes.length > 120) frameTimes.shift();
   if (autoSpin) cam.yaw += 0.003;
   const dtFrame = Math.min(0.05, frameTimes[frameTimes.length - 1] / 1000);
-  animTime += dtFrame;
-  stepBall(dtFrame);
+  if (playing) animTime += dtFrame;
+  stepBall(playing ? dtFrame : 0);
+  updateTimeline();
   if (cmp.on && cmp.mesh) {
     renderer.resize();
     meshView.setPose(solvePose(build.skeleton, jointTestPose(build.skeleton, cmp.test, cmp.amount)).skin);
@@ -1351,6 +1480,8 @@ window.rigsmithBench = {
 
 bindUi();
 initUi();
+bindTimeline();
+commitVersion('처음');
 rebuild();
 requestAnimationFrame(frame);
 
@@ -1364,7 +1495,7 @@ requestAnimationFrame(frame);
   /** 확인 스크립트용: 다시 보고 고치기에 보내는 그림(위·옆·3/4) */
   views: () => captureViews(),
   /** 확인 스크립트용: 설계 적용 */
-  design: (json: string) => { const p = parseDesign(json); if (p.design) { applyDesign(p.design); frameCamera(); } return p.errors; },
+  design: (json: string) => { const p = parseDesign(json); if (p.design) { applyDesign(p.design); frameCamera(); commitVersion(`불러오기: ${p.design.name}`); } return p.errors; },
   helperShape: (shape: HelperShape) => { helperOptions.shape = shape; if (cmp.on) { buildCompareMesh(); updateCompareStats(); } },
   /** 화면 성능 확인: 캔버스 크기, 최근 프레임 간격, GPU 시간, 자세 계산(CPU) 시간 */
   perf: () => {
