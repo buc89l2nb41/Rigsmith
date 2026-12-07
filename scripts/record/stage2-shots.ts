@@ -1,6 +1,6 @@
 // 2단계 README 그림 2장을 실제 화면에서 찍습니다(자동 입력, 꾸민 장면 없음).
-//  - docs/images/05-styles.png: 같은 설계(Planted)를 클레이 · 도형풍 조각 · 도형풍 이은으로 나란히
-//  - docs/images/06-sprites.png: 도형풍 조각 스프라이트 시트의 걷기 4방향(S, W, N, E) 줄
+//  - docs/images/05-styles.png: 같은 설계(Planted)를 클레이 · 로우폴리 부품별 · 로우폴리 한 덩어리으로 나란히
+//  - docs/images/06-sprites.png: 로우폴리 부품별 스프라이트 시트의 걷기 4방향(S, W, N, E) 줄
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';

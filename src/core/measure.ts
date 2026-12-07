@@ -1,5 +1,5 @@
 // 설계 크기 재기: 다시 보고 고치기에서 Claude Code에게 지금 설계의 실제 크기·비율을 숫자로 알려 줍니다.
-// 도형풍 조각 메시(부품 겉면 위 정점)로 재므로 SDF를 뽑지 않아 빠릅니다. 단위 cm, 바닥 y = 0, 앞 +Z, 왼쪽 +X.
+// 로우폴리 부품별 메시(부품 겉면 위 정점)로 재므로 SDF를 뽑지 않아 빠릅니다. 단위 cm, 바닥 y = 0, 앞 +Z, 왼쪽 +X.
 import type { Design } from './design.ts';
 import { buildFromDesign } from './design.ts';
 import { buildPieces } from './lowpoly.ts';

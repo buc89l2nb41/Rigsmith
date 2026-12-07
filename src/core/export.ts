@@ -1,5 +1,5 @@
 // 내보내기: 설계(틀 매개변수 + 심은 본) → 메시 → 면 줄이기 → 웨이트·색 → 클립 굽기 → GLB.
-// 표면 스타일(클레이, 도형풍 조각·이은)마다 메시·웨이트를 만드는 곳만 다르고, 뼈대·클립·extras는 같습니다.
+// 표면 스타일(클레이, 로우폴리 부품별·한 덩어리)마다 메시·웨이트를 만드는 곳만 다르고, 뼈대·클립·extras는 같습니다.
 // 사람형은 보조 본 있는 판과 없는 판을 같은 메시로 함께 만들고, 비사람형은 한 판만 만듭니다.
 import { FINGERS } from './humanoid.ts';
 import { type BodyColors, DEFAULT_COLORS, type HumanoidParams } from './humanoid.ts';
@@ -231,7 +231,7 @@ export function exportCreature(input: CreatureInput, baseName: string, opt: Expo
     tick('source');
     skinFor = (b) => transferWeights(src.mesh, b, src.foldFingers).skin;
   } else if (style === 'lowpolyPieces') {
-    // 조각 방식: 같은 부품 목록이라 메시는 한 번만 만들고, 본 번호만 판마다 다시 맞춥니다.
+    // 부품별 방식: 같은 부품 목록이라 메시는 한 번만 만들고, 본 번호만 판마다 다시 맞춥니다.
     const pc = buildPieces(withH.parts, namesH);
     rawTriangles = pc.flat.mesh.indices.length / 3;
     tick('mesh');
@@ -251,7 +251,7 @@ export function exportCreature(input: CreatureInput, baseName: string, opt: Expo
     solid = j.shared;
     skinFor = (b) => joinedSkin(j.shared, flat, prepareWeights(pps, b.skeleton.bones.map((x) => x.name), b.skeleton), b.helpers ? helperTriples(b.skeleton) : []);
   }
-  // 조각 방식은 부품끼리 겹치므로 부피는 조각 부피의 합(겹친 만큼 큼)입니다.
+  // 부품별 방식은 부품끼리 겹치므로 부피는 조각 부피의 합(겹친 만큼 큼)입니다.
   const volumeM3 = meshVolume(solid.positions, solid.indices);
   // 질량 = 메시 부피 × 1000kg/m³(물과 같은 밀도로 가정)
   const massKg = volumeM3 * 1000;

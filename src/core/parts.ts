@@ -26,7 +26,7 @@ export interface Part {
   color: Vec3; // 0~1 선형 색
   /** 둘째 색 무늬(pattern.ts) */
   pattern?: PartPattern;
-  /** 도형풍 조각에서 고리 각 수. 있으면 고리를 이은 매끈한 조각(공유 정점, 부드러운 법선, 정점색)으로 만듭니다. */
+  /** 로우폴리 부품별에서 고리 각 수. 있으면 고리를 이은 매끈한 조각(공유 정점, 부드러운 법선, 정점색)으로 만듭니다. */
   facets?: number;
   /** 윤곽 껍질 facets의 고리 줄 수(기본 조절점 수 × 2) */
   rows?: number;

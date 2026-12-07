@@ -1,6 +1,6 @@
 // 스키닝 메시 그리기.
 //  - 관절 비교 화면: 같은 캔버스를 좌우로 나눠 LBS와 DQS를 나란히 그립니다.
-//  - 도형풍 미리보기: 정점색 + 면 법선(평면 셰이딩) 메시를 LBS로 한 화면에 그립니다. GLB와 같은 메시·웨이트입니다.
+//  - 로우폴리 미리보기: 정점색 + 면 법선(평면 셰이딩) 메시를 LBS로 한 화면에 그립니다. GLB와 같은 메시·웨이트입니다.
 // 카메라 식은 레이마칭 화면과 같습니다(src/render/raymarch.ts cameraBasis).
 import type { Mesh } from '../core/mesh.ts';
 import type { RigidXf } from '../core/pose.ts';
@@ -89,7 +89,7 @@ out vec4 outColor;
 void main() {
   vec3 n = normalize(vNor) * (gl_FrontFacing ? 1.0 : -1.0);
   if (uUseCol == 1) {
-    // 도형풍: 면 단색. 해 + 하늘·땅 반사광(위는 푸르게, 아래는 따뜻하게)
+    // 로우폴리: 면 단색. 해 + 하늘·땅 반사광(위는 푸르게, 아래는 따뜻하게)
     vec3 L = normalize(vec3(0.5, 0.85, 0.45));
     float diff = max(dot(n, L), 0.0);
     vec3 amb = mix(vec3(0.32, 0.27, 0.24), vec3(0.42, 0.46, 0.55), n.y * 0.5 + 0.5);
@@ -133,7 +133,7 @@ export class MeshView {
     this.vao = gl.createVertexArray()!;
   }
 
-  /** colors를 주면 정점색으로 그립니다(도형풍). 없으면 한 색(관절 비교). */
+  /** colors를 주면 정점색으로 그립니다(로우폴리). 없으면 한 색(관절 비교). */
   setMesh(mesh: Mesh, sd: SkinData, colors?: Float32Array) {
     const gl = this.gl;
     for (const b of this.buffers) gl.deleteBuffer(b);
@@ -206,7 +206,7 @@ export class MeshView {
     gl.bindVertexArray(null);
   }
 
-  /** 한 화면에 LBS로 그립니다(도형풍 미리보기). selBone 웨이트를 주황으로 칠합니다. */
+  /** 한 화면에 LBS로 그립니다(로우폴리 미리보기). selBone 웨이트를 주황으로 칠합니다. */
   renderSingle(cam: Camera, w: number, h: number, selBone: number, opt: { ortho?: number; clear?: [number, number, number, number] } = {}) {
     const gl = this.gl;
     gl.useProgram(this.prog);

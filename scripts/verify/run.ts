@@ -4,7 +4,7 @@
 //  3. 화면 fps(Chrome, GPU)                              scripts/bench/fps.ts
 //  4. GLB 내보내기 + 다시 읽기 + 결정성                  scripts/export.ts
 //  5. 예시 설계 JSON 빠른 검사                          scripts/design.ts check designs/*.json
-//  6. 스프라이트 시트(도형풍 조각·이은, headless Chrome)  scripts/sprites.ts
+//  6. 스프라이트 시트(로우폴리 부품별·한 덩어리, headless Chrome)  scripts/sprites.ts
 //  7. (Blender가 있으면) GLB 불러오기·IK 타깃 확인       scripts/blender/*.py
 // 각 단계의 종료 코드로 통과·실패를 정합니다. 숫자는 각 보고서에 있고, 여기서는 묶기만 합니다.
 import { spawnSync } from 'node:child_process';

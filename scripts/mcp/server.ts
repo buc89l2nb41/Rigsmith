@@ -67,7 +67,7 @@ server.registerTool('rigsmith_check', {
 });
 
 server.registerTool('rigsmith_render', {
-  description: '설계를 그려 PNG로 돌려줍니다. 스타일은 설계의 style을 따릅니다(도형풍은 GLB와 같은 메시, 이은 방식은 15초 안팎). view: front, three-quarter, side, back. mode "weight"와 bone을 주면 그 본의 웨이트를 색으로 보여 줍니다.',
+  description: '설계를 그려 PNG로 돌려줍니다. 스타일은 설계의 style을 따릅니다(로우폴리는 GLB와 같은 메시, 한 덩어리 방식은 15초 안팎). view: front, three-quarter, side, back. mode "weight"와 bone을 주면 그 본의 웨이트를 색으로 보여 줍니다.',
   inputSchema: { design: designArg, view: z.enum(['front', 'three-quarter', 'side', 'back']).optional(), mode: z.enum(['surface', 'weight']).optional(), bone: z.string().optional() },
 }, async ({ design, view, mode, bone }) => {
   const p = parseDesign(design);

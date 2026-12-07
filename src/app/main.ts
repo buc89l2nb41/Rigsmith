@@ -65,7 +65,7 @@ let currentParts: Part[] = build.parts;
 // 관절 비교
 const meshView = new MeshView(renderer.gl);
 const cmp = { highlight: true, on: false, test: 'elbow' as JointTest, amount: 1, mesh: null as Mesh | null, sd: null as SkinData | null, dirty: true };
-// 표면 스타일. 클레이는 레이마칭으로, 도형풍은 GLB와 같은 메시를 LBS로 그립니다.
+// 표면 스타일. 클레이는 레이마칭으로, 로우폴리는 GLB와 같은 메시를 LBS로 그립니다.
 let surfaceStyle: Style = 'clay';
 const lp = { ready: false, triangles: 0, verts: 0, info: '', worker: null as Worker | null, job: 0, timer: 0 };
 
@@ -380,7 +380,7 @@ function setCompare(on: boolean) {
   }
 }
 
-/** 도형풍 미리보기 메시를 다시 만듭니다. 조각 방식은 바로, 이은 방식은 워커에서(슬라이더를 멈춘 뒤 0.4초) 만듭니다. */
+/** 로우폴리 미리보기 메시를 다시 만듭니다. 부품별 방식은 바로, 한 덩어리 방식은 워커에서(슬라이더를 멈춘 뒤 0.4초) 만듭니다. */
 function rebuildLowpoly() {
   clearTimeout(lp.timer);
   lp.worker?.terminate();
@@ -838,7 +838,7 @@ function renderRefFloat() {
 }
 
 /** 다시 보고 고치기용: 지금 설계를 가만히 선 자세로 위·옆·3/4·정면에서 그리고, 설계에 적은 동작마다 옆 모습 두 장면을 더해 512px JPEG로 돌려줍니다(뼈대 표시 없이).
- *  도형풍 표면이면 내보낼 메시 그대로(면·줄무늬 색이 보이게), 아니면 클레이 레이마칭으로 그립니다. */
+ *  로우폴리 표면이면 내보낼 메시 그대로(면·줄무늬 색이 보이게), 아니면 클레이 레이마칭으로 그립니다. */
 async function captureViews(): Promise<{ label: string; image: { mime: 'image/jpeg'; base64: string } }[]> {
   if (surfaceStyle !== 'clay') for (let i = 0; i < 600 && !lp.ready; i++) await new Promise((r) => setTimeout(r, 100));
   const useMesh = surfaceStyle !== 'clay' && lp.ready;

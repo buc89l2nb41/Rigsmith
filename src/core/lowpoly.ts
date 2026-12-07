@@ -1,6 +1,6 @@
-// 단순 도형풍(로우폴리) 표면. 뼈대·부품·움직임은 클레이와 같고 표면만 다릅니다(기획서 7.2절).
-//  - 조각 방식(pieces): 부품마다 면 수가 적은 도형을 만들어 본에 100% 붙입니다. 웨이트 계산이 없고 관절이 찌그러지지 않습니다.
-//  - 이은 방식(joined): 클레이와 같은 SDF 몸을 뽑아 강하게 면을 줄입니다. 웨이트는 SDF 거리에서 구하고, 관절 근처는 덜 줄입니다.
+// 로우폴리 표면. 뼈대·부품·움직임은 클레이와 같고 표면만 다릅니다(기획서 7.2절).
+//  - 부품별 방식(pieces): 부품마다 면 수가 적은 도형을 만들어 본에 100% 붙입니다. 웨이트 계산이 없고 관절이 찌그러지지 않습니다.
+//  - 한 덩어리 방식(joined): 클레이와 같은 SDF 몸을 뽑아 강하게 면을 줄입니다. 웨이트는 SDF 거리에서 구하고, 관절 근처는 덜 줄입니다.
 // 둘 다 면마다 단색·평면 셰이딩입니다. 그러려면 면끼리 정점을 나눠야 하므로 정점 수 = 삼각형 수 × 3입니다.
 import { decimate } from './decimate.ts';
 import { FINGERS } from './humanoid.ts';
@@ -15,14 +15,14 @@ import { type HelperTriple, MAX_INFLUENCES, type WeightPrep, applyJointHelpers, 
 /** generated: 생성 모델이 만든 메시(설계 JSON source)를 그대로 겉모습으로 쓰고, 도형 몸은 웨이트 대리로만 씁니다(사람형만). */
 export type Style = 'clay' | 'lowpolyPieces' | 'lowpolyJoined' | 'generated';
 export const STYLES: Style[] = ['clay', 'lowpolyPieces', 'lowpolyJoined', 'generated'];
-export const STYLE_LABEL: Record<Style, string> = { clay: '클레이', lowpolyPieces: '도형풍 · 조각', lowpolyJoined: '도형풍 · 이은', generated: '생성 메시' };
+export const STYLE_LABEL: Record<Style, string> = { clay: '클레이', lowpolyPieces: '로우폴리 · 부품별', lowpolyJoined: '로우폴리 · 한 덩어리', generated: '생성 메시' };
 
 /** 평면 셰이딩 메시: 면마다 정점 3개를 따로 갖습니다. corner[i] = 이 정점이 나뉘기 전 원래 정점 번호(웨이트 계산용) */
 export interface FlatMesh { mesh: Mesh; colors: Float32Array; corner: Uint32Array }
 
 const isFingerBone = (n: string) => FINGERS.some((f) => n.includes(f)) && /(Proximal|Intermediate|Distal)$/.test(n);
 
-// ---------------------------------------------------------------- 조각 방식
+// ---------------------------------------------------------------- 부품별 방식
 
 /** 부품의 로컬 도형(+Y가 길이 방향). 정점은 실제 SDF 표면 위에 둡니다. */
 function pieceLocal(p: Part, sides: number): { pos: Vec3[]; tri: number[] } {
@@ -102,7 +102,7 @@ function pieceLocal(p: Part, sides: number): { pos: Vec3[]; tri: number[] } {
       break;
     }
     case 'profile': {
-      // 윤곽 껍질: 조절점마다(점 사이 한 번 더) 단면 고리 + 두 끝 뚜껑. 홈은 조각 방식에서 뺍니다.
+      // 윤곽 껍질: 조절점마다(점 사이 한 번 더) 단면 고리 + 두 끝 뚜껑. 홈은 부품별 방식에서 뺍니다.
       const n = profilePointCount(s);
       const ys: number[] = [];
       for (let i = 0; i < n; i++) {
@@ -266,7 +266,7 @@ function sidesFor(p: Part): number {
   return r > 0.07 ? 8 : r > 0.012 ? 6 : 4;
 }
 
-/** 조각 방식: 부품마다 낮은 다각형을 만들고 그 본에 100% 붙입니다. facets가 있는 부품은 고리를 이은 매끈한 조각입니다. */
+/** 부품별 방식: 부품마다 낮은 다각형을 만들고 그 본에 100% 붙입니다. facets가 있는 부품은 고리를 이은 매끈한 조각입니다. */
 export function buildPieces(parts: Part[], boneNames: string[]): { flat: FlatMesh; skin: SkinData; partOfFace: Int32Array } {
   const boneIdx = new Map(boneNames.map((n, i) => [n, i]));
   const P: number[] = [];
@@ -330,7 +330,7 @@ export function buildPieces(parts: Part[], boneNames: string[]): { flat: FlatMes
   return { flat: { mesh, colors: Float32Array.from(C), corner: new Uint32Array(nV).map((_, i) => i) }, skin: { joints, weights }, partOfFace: Int32Array.from(pf) };
 }
 
-// ---------------------------------------------------------------- 이은 방식
+// ---------------------------------------------------------------- 한 덩어리 방식
 
 export interface JoinedOptions {
   targetTriangles?: number;
@@ -342,7 +342,7 @@ export interface JoinedOptions {
 
 export const JOINED_DEFAULTS = { targetTriangles: 3000, jointImportance: 4, fingerImportance: 6 };
 
-/** 이은 방식의 공유 정점 메시(아직 나누기 전). 웨이트는 이 정점에서 구한 뒤 나눈 정점에 그대로 복사합니다. */
+/** 한 덩어리 방식의 공유 정점 메시(아직 나누기 전). 웨이트는 이 정점에서 구한 뒤 나눈 정점에 그대로 복사합니다. */
 export function buildJoinedShared(pps: PreparedPart[], wPrep: WeightPrep, boneNames: string[], cell: number, opt: JoinedOptions = {}): { shared: Mesh; rawTriangles: number; cell: number } {
   const o = { targetTriangles: opt.targetTriangles ?? JOINED_DEFAULTS.targetTriangles, jointImportance: opt.jointImportance ?? JOINED_DEFAULTS.jointImportance, fingerImportance: opt.fingerImportance ?? JOINED_DEFAULTS.fingerImportance };
   const raw = extractMesh(pps, { cell });

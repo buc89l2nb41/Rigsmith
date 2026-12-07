@@ -92,7 +92,7 @@ export interface PartEdit {
   pattern?: PartPattern;
   /** true면 왼쪽·오른쪽 짝을 하나 더 만듭니다(X를 뒤집고, 본 이름의 Left/Right·L/R을 바꿈) */
   mirror?: boolean;
-  /** 도형풍 조각에서 고리 각 수(3~64). 있으면 고리를 이은 매끈한 조각으로 만듭니다. */
+  /** 로우폴리 부품별에서 고리 각 수(3~64). 있으면 고리를 이은 매끈한 조각으로 만듭니다. */
   facets?: number;
   /** 윤곽 껍질 facets의 고리 줄 수(2~64) */
   rows?: number;

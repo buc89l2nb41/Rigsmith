@@ -221,7 +221,7 @@ export async function refineDesign(prompt: string, designJson: string, renders: 
     '- 이미 잘 맞는 곳은 바꾸지 않습니다. 틀(template)은 꼭 필요할 때만 바꿉니다.',
     '- 이 단계에서는 시스템 프롬프트의 "블록 밖에는 아무것도 쓰지 않습니다"보다 이 안내를 따릅니다.',
     '',
-    ...(measures.length ? ['지금 설계를 잰 값(도형풍 조각 겉면 기준, cm, 앞 +Z, 왼쪽 +X, 바닥 y = 0)', ...measures.map((m) => `- ${m}`), ''] : []),
+    ...(measures.length ? ['지금 설계를 잰 값(로우폴리 부품별 겉면 기준, cm, 앞 +Z, 왼쪽 +X, 바닥 y = 0)', ...measures.map((m) => `- ${m}`), ''] : []),
     '지금 설계',
     '```json',
     designJson.trim(),

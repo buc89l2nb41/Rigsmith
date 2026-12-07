@@ -53,7 +53,7 @@ export interface PartSpec {
   weightBand?: number;
   /** 둘째 색 무늬 */
   pattern?: PartPattern;
-  /** 도형풍 조각 고리 각 수·줄 수(parts.ts Part) */
+  /** 로우폴리 부품별 고리 각 수·줄 수(parts.ts Part) */
   facets?: number;
   rows?: number;
   /** 윤곽 껍질 원래 값 */

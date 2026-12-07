@@ -3,7 +3,7 @@
 //  - stripes: 길이 방향을 따라 도는 줄(수박·줄무늬 다리), count 줄
 //  - spots: 점박이(무당벌레·표범), size는 점 사이 거리
 //  - groove: 윤곽 껍질의 홈만 칠함(딱지날개 사이 줄을 어둡게)
-// 무늬는 색만 바꾸고 모양·웨이트는 그대로입니다. GLB에는 정점색으로, 도형풍 조각에는 면 색으로 들어갑니다.
+// 무늬는 색만 바꾸고 모양·웨이트는 그대로입니다. GLB에는 정점색으로, 로우폴리 부품별에는 면 색으로 들어갑니다.
 import { clamp, type Vec3 } from './math.ts';
 import { profileGroove } from './profile.ts';
 

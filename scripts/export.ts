@@ -1,5 +1,5 @@
 // 내보내기 + 검사. 기본 사람형과 심은 본 예시를 out/에 GLB 두 판(보조 본 있음·없음)씩 냅니다.
-// 사람형: 클레이 3가지 + 도형풍(조각·이은) 2가지 체형. 비사람형 틀 5가지는 클레이로, 문어는 조각으로도. 문제가 하나라도 있으면 종료 코드 1입니다.
+// 사람형: 클레이 3가지 + 로우폴리(부품별·한 덩어리) 2가지 체형. 비사람형 틀 5가지는 클레이로, 문어는 조각으로도. 문제가 하나라도 있으면 종료 코드 1입니다.
 // 검사: GLB를 다시 읽어 웨이트 합·본 번호·클립 수를 보고, 같은 입력으로 두 번 내보내 해시를 비교합니다.
 // 메시 손가락 틈: 이웃 손가락 가운데를 잇는 선분이 메시 표면을 몇 번 지나는지 셉니다(2번 이상이면 틈이 있음).
 import { createHash } from 'node:crypto';
@@ -120,7 +120,7 @@ for (const c of CASES) {
       if (segmentCrossings(r1.mesh, mid(`${side}${FINGERS[i]}${ph}`), mid(`${side}${FINGERS[i + 1]}${ph}`)) < 2) fused++;
     }
   }
-  // 조각 방식은 부품마다 떨어진 조각이 정상입니다.
+  // 부품별 방식은 부품마다 떨어진 조각이 정상입니다.
   if (fused || (c.style !== 'lowpolyPieces' && r1.components !== 1)) failed++;
   meshLines.push(`| ${c.name} | ${template} · ${r1.style} | ${r1.massKg.toFixed(2)}kg | ${(r1.cell * 1000).toFixed(1)}mm | ${r1.rawTriangles.toLocaleString()} | ${(r1.mesh.indices.length / 3).toLocaleString()} | ${r1.components} | ${(r1.volumeM3 * 1000).toFixed(1)}L | ${pairs ? `${pairs - fused}/${pairs}` : '—'} | ${Object.entries(r1.timings).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(', ')} |`);
   for (let v = 0; v < r1.variants.length; v++) {
@@ -137,7 +137,7 @@ lines.push('\n## 메시\n');
 lines.push('| 설계 | 틀 · 스타일 | 질량 | 격자 | 뽑은 삼각형 | 줄인 삼각형 | 덩어리 | 부피 | 손가락 틈 있음(선분) | 시간 |');
 lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---|');
 lines.push(...meshLines);
-lines.push('', '조각 방식은 부품마다 따로 떨어진 조각이라 덩어리가 여럿이고, 부피는 겹친 조각 부피의 합입니다. "뽑은 삼각형"은 만든 그대로의 수입니다.');
+lines.push('', '부품별 방식은 부품마다 따로 떨어진 조각이라 덩어리가 여럿이고, 부피는 겹친 조각 부피의 합입니다. "뽑은 삼각형"은 만든 그대로의 수입니다.');
 lines.push('', failed ? `**문제 ${failed}건**` : '문제 없음');
 const text = lines.join('\n');
 writeFileSync(join(OUT, 'export-report.md'), text + '\n');

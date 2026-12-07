@@ -137,7 +137,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
     exported = r1;
     const r2 = opts.repeat === false ? null : exportCreature(input, d.name);
     const tris = (r1.mesh.indices.length / 3).toLocaleString();
-    // 조각 방식은 부품마다 따로 떨어진 조각이 정상입니다.
+    // 부품별 방식은 부품마다 따로 떨어진 조각이 정상입니다.
     if (d.style === 'lowpolyPieces') add('mesh', '조각', [], `조각 메시 ${r1.components}덩어리, 삼각형 ${tris}개(정점 ${(r1.mesh.positions.length / 3).toLocaleString()}개)`, true);
     else add('mesh', '한 덩어리', r1.components === 1 ? [] : [`내보낸 메시가 ${r1.components}덩어리입니다.`], `덩어리 1, 삼각형 ${tris}개, 부피 ${(r1.volumeM3 * 1000).toFixed(1)}L`);
     if (humanoid && !generated) {
@@ -162,7 +162,7 @@ export function checkDesign(input: unknown, level: CheckLevel = 'fast', opts: { 
       const v0 = r1.variants.find((v) => v.helpers)!;
       const sk = buildFromDesign(d, true).skeleton;
       const jv = (Object.keys(JOINT_TESTS) as JointTest[]).map((k) => `${JOINT_TESTS[k].label} ${JOINT_TESTS[k].maxDeg}° LBS ${(measureJoint(r1.mesh, v0.skin, sk, k).lbs.ratio * 100).toFixed(1)}%`);
-      add('joints', '관절 부피(참고)', [], d.style === 'lowpolyPieces' ? '조각 방식은 본에 100% 붙어 관절이 찌그러지지 않습니다(조각끼리 겹쳐 틈을 가림).' : jv.join(', '), true);
+      add('joints', '관절 부피(참고)', [], d.style === 'lowpolyPieces' ? '부품별 방식은 본에 100% 붙어 관절이 찌그러지지 않습니다(조각끼리 겹쳐 틈을 가림).' : jv.join(', '), true);
     }
     add('mass', '질량·크기(참고)', [], `${r1.massKg.toFixed(2)}kg(물 밀도 가정), 크기 ${r1.sizeM.map((x) => (x * 100).toFixed(0)).join('×')}cm, 질량 중심 높이 ${(r1.centerOfMass[1] * 100).toFixed(1)}cm`, true);
   }

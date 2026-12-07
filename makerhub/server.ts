@@ -121,7 +121,7 @@ function getPage() {
 
 server.registerTool('render_design', {
   title: '설계 그림',
-  description: '설계를 그려 render.png(900×900)를 씁니다. 스타일은 설계의 style(클레이, 도형풍 조각·이은)을 따릅니다. 첫 그림은 headless Chrome을 띄우느라 15초 안팎 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
+  description: '설계를 그려 render.png(900×900)를 씁니다. 스타일은 설계의 style(클레이, 로우폴리 부품별·한 덩어리)을 따릅니다. 첫 그림은 headless Chrome을 띄우느라 15초 안팎 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
   inputSchema: renderShape,
 }, (args, extra) => runJob({ tool: 'render_design', args, extra: extra as unknown as Extra, paid: false, schema: z.object(renderShape) }, async (job) => {
   const d = parseOrThrow(args.design);
@@ -231,7 +231,7 @@ const spriteShape = {
 };
 server.registerTool('export_sprites', {
   title: '스프라이트 시트',
-  description: '설계의 GLB와 같은 메시·걷기·숨쉬기 클립을 여러 방향에서 정사영으로 그려 <이름>_sprites.png(투명 배경)와 칸 정보 <이름>_sprites.json을 씁니다. 스타일은 설계의 style을 따릅니다. 조각 방식은 수 초, 클레이·이은 방식은 메시를 뽑느라 20~30초 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
+  description: '설계의 GLB와 같은 메시·걷기·숨쉬기 클립을 여러 방향에서 정사영으로 그려 <이름>_sprites.png(투명 배경)와 칸 정보 <이름>_sprites.json을 씁니다. 스타일은 설계의 style을 따릅니다. 부품별 방식은 수 초, 클레이·한 덩어리 방식은 메시를 뽑느라 20~30초 걸립니다. 이 PC에 Chrome이 있어야 합니다. 돈이 들지 않습니다.',
   inputSchema: spriteShape,
 }, (args, extra) => runJob({ tool: 'export_sprites', args, extra: extra as unknown as Extra, paid: false, schema: z.object(spriteShape) }, async (job) => {
   const d = parseOrThrow(args.design);

@@ -4,9 +4,9 @@
 //  - 단면은 초타원(|x/w|^n + |z/h|^n = 1)입니다. 각짐(squareness) 0이면 타원(n = 2), 1이면 거의 네모(n = 8)입니다.
 //  - 홈: 가운데 줄(seam, 위쪽 x = 0을 따라 y 구간)과 가로 홈(rings, y 자리) 두 개까지를 얕게 팝니다.
 //  - curve "loft": 조절점을 점 번호를 따라 잇는 곡선(캣멀-롬)으로 봅니다. y가 앞뒤로 꺾여도 되고 반폭 0(뾰족한 끝)도 됩니다.
-//    도형풍 조각(facets)은 이 곡선을 그대로 고리로 잇고, SDF(클레이·화면)는 y 순서로 다시 뽑은 근사를 씁니다.
+//    로우폴리 부품별(facets)은 이 곡선을 그대로 고리로 잇고, SDF(클레이·화면)는 y 순서로 다시 뽑은 근사를 씁니다.
 //  - center: 단면 가운데 높이(아래 0 ~ 위 1, 기본 0.5). 0.5가 아니면 위·아래 반쪽 높이가 달라집니다.
-//  - lines: 단면 각도마다 길이 방향 세로 홈(도형풍 조각에서만 모양·색이 들어감)
+//  - lines: 단면 각도마다 길이 방향 세로 홈(로우폴리 부품별에서만 모양·색이 들어감)
 // 로컬 축: +Y 길이, +X 폭, +Z 위. 본에 붙일 때 +Z가 월드 위(세로 본이면 앞 +Z)를 보도록 놓습니다(skeleton.ts placeParts).
 // 셰이더(src/render/shader.ts sdProfile)와 같은 식입니다.
 import { type Quat, type Vec3, clamp, quatAxisAngle, quatFromYTo, quatMul, quatRotate, v3 } from './math.ts';

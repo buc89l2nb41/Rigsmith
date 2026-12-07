@@ -29,7 +29,7 @@ export interface Design {
   name: string;
   /** 틀: humanoid(사람형), chain(사슬), radial(방사형), legs(다리), spineWave(척추 파동), branch(가지) */
   template: TemplateId;
-  /** 표면 스타일: "clay"(클레이), "lowpolyPieces"(도형풍 조각), "lowpolyJoined"(도형풍 이은). 뼈대·웨이트 기준·움직임은 같습니다. */
+  /** 표면 스타일: "clay"(클레이), "lowpolyPieces"(로우폴리 부품별), "lowpolyJoined"(로우폴리 한 덩어리). 뼈대·웨이트 기준·움직임은 같습니다. */
   style: Style;
   /** 틀 매개변수(길이는 m). 빠진 값은 틀의 기본값으로 채웁니다. 사람형은 기본 사람(키 1.75m) 값입니다. */
   body: Params;
@@ -338,7 +338,7 @@ export function designSchemaText(): string {
     '공통 항목',
     '- name: 영문 이름(파일 이름)',
     `- template: ${TEMPLATE_IDS.map((x) => `"${x}"`).join(' | ')} (기본 humanoid). 틀에 따라 body·palette 항목이 다릅니다.`,
-    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(도형풍 조각: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(도형풍 이은: 한 덩어리를 강하게 줄인 각진 몸) | "generated"(생성 메시: source의 메시를 겉모습으로, 도형 몸은 웨이트 대리로만. 사람형만)',
+    '- style: "clay"(클레이, 기본) | "lowpolyPieces"(로우폴리 부품별: 부품마다 각진 도형, 본에 100%) | "lowpolyJoined"(로우폴리 한 덩어리: 한 덩어리를 강하게 줄인 각진 몸) | "generated"(생성 메시: source의 메시를 겉모습으로, 도형 몸은 웨이트 대리로만. 사람형만)',
     '- source: style "generated"일 때 { file(원본 메시 GLB 경로), hash, foldFingers }. 사진에서 만들 때는 npm run photo-to-design, 생성 GLB가 있으면 npm run import-mesh가 써 줍니다.',
     '- helpers: true/false(관절 보조 본, 사람형만)',
     '- body: 아래 틀별 값 중 바꿀 것만 적습니다',
@@ -358,14 +358,14 @@ export function designSchemaText(): string {
     '  pattern(둘째 색 무늬, 색만 바뀜): {kind, color("#rrggbb"), size, count, amount}. kind "bands"(길이 방향을 가로지르는 띠, size = 띠 간격 m), "stripes"(길이 방향 줄, count 1~24),',
     '    "spots"(점박이, size = 점 간격 m), "groove"(profile 껍질의 홈만 칠함). size 0.003~1m, amount 0~1(둘째 색 몫, 기본 0.5).',
     '    예: 무당벌레 등 {"id":"Shell","pattern":{"kind":"spots","color":"#111111","size":0.03,"amount":0.35}}',
-    '  facets(3~64): style "lowpolyPieces"(도형풍 조각)에서 이 부품을 고리 facets각으로 이은 매끈한 조각으로 만듭니다(정점 공유, 부드러운 법선). 막대는 고리 6개, 타원체는 위도 고리 facets/2+2개. rows(2~64)는 윤곽 껍질의 고리 줄 수.',
+    '  facets(3~64): style "lowpolyPieces"(로우폴리 부품별)에서 이 부품을 고리 facets각으로 이은 매끈한 조각으로 만듭니다(정점 공유, 부드러운 법선). 막대는 고리 6개, 타원체는 위도 고리 facets/2+2개. rows(2~64)는 윤곽 껍질의 고리 줄 수.',
     '  작은 눈·동공: ellipsoid 작게 + k 0.001, band 0.001(옆 부품과 녹지 않고 웨이트도 안 뺏음) + mirror true. 동공은 눈보다 조금 앞에 더 작게 둡니다.',
     '  shape "profile"(윤곽 껍질)은 size 대신 profile을 씁니다: 앞뒤로 폭·높이가 바뀌는 덩어리(딱정벌레 등껍질, 통통한 몸통, 배)를 부품 하나로 만듭니다.',
     '    profile.points: [y, 반폭, 위 높이, 아래 높이] 점 2~8개(m). y는 본이 뻗는 방향 거리(본 시작점 0, 끝점 쪽 +)이고 커지는 순서입니다. 여기서 끝점은 생물의 꼬리가 아닙니다: legs 틀의 Body 본은 뒤에서 앞(+Z)으로 뻗으므로 y가 클수록 머리 쪽입니다. 반폭은 옆(±X), 위 높이는 월드 위쪽, 아래 높이는 아래쪽 두께입니다(세로 본이면 위 = 앞 +Z).',
     '    점 사이는 부드러운 곡선으로 잇고, 양 끝은 잘린 면이므로 끝 점은 반폭·높이를 작게 두면 둥글게 닫힙니다.',
     '    profile.squareness 0~1(0 타원, 1 거의 네모, 기본 0.2), grooveDepth(홈 깊이 m, 0~0.02), seam([시작 y, 끝 y], 위쪽 가운데 세로 홈, 예: 딱지날개 사이), rings(가로 홈 y 자리 2개까지, 예: 앞가슴과 날개 경계).',
     '    profile.curve "loft": 점을 번호 순서로 잇는 곡선(캣멀-롬). y가 줄거나 꺾여도 되고 끝 점 반폭·두께 0(뾰족)도 됩니다(점 16개까지). 클레이 화면은 근사로 그립니다.',
-    '    profile.center 0.05~0.95: 단면 가운데 높이(아래 0 ~ 위 1, 기본 0.5). profile.lines: [{angle(도, 0 왼쪽 +X, 90 위, 180 오른쪽), depth(반지름 몫 0~0.3), color}] 세로 홈(도형풍 조각 facets에서만 모양·색).',
+    '    profile.center 0.05~0.95: 단면 가운데 높이(아래 0 ~ 위 1, 기본 0.5). profile.lines: [{angle(도, 0 왼쪽 +X, 90 위, 180 오른쪽), depth(반지름 몫 0~0.3), color}] 세로 홈(로우폴리 부품별 facets에서만 모양·색).',
     '    예: 등껍질 {"id":"Shell","bone":"Body","shape":"profile","offset":[0,0,0.01],"profile":{"points":[[-0.03,0.02,0.02,0.01],[0.02,0.07,0.05,0.02],[0.12,0.075,0.055,0.02],[0.17,0.03,0.02,0.01]],"squareness":0.25,"grooveDepth":0.003,"seam":[-0.02,0.09],"rings":[0.09]}} (legs Body 본: y -0.03~0.09 뒤쪽 딱지날개, 0.09~0.17 앞쪽 앞가슴)',
     '  id가 틀 부품 id와 같으면 적은 항목만 바꿉니다. 틀 부품 id는 "<본 이름>_0"입니다(예: Hips_0, Spine_0, Chest_0, Head_0, LeftUpperArm_0, LeftLowerArm_0, LeftUpperLeg_0).',
     '  본 로컬 축: 본 방향이 +Y입니다. 몸통·머리 본(Hips, Spine, Chest, Neck, Head)은 월드와 같아서 +Y 위, +Z 앞, +X 캐릭터 왼쪽입니다.',
